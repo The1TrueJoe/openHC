@@ -348,6 +348,7 @@ numbering, so bank = N/32 + 1, pin = N%32:
 | GPIO | bank.pin | Dir | Name | Value |
 |---|---|---|---|---|
 | 8 | 1.8 | out high | `zigbee_reset` | 1 |
+| 15 | 1.15 | in | `factory_restore` | recessed button, read by U-Boot |
 | 16 | 1.16 | out high | `zwave_reset` | 1 |
 | 18 | 1.18 | out low | `bt_enable` | 0 |
 | 39 | 2.7 | in | `bt_wake_host` | 1 |
@@ -362,6 +363,15 @@ numbering, so bank = N/32 + 1, pin = N%32:
 | 51 | 2.19 | out low | `serial_loopback` | 0 |
 | 92 | 3.28 | in | `zwave_module` | 1 (module present) |
 | 94 | 3.30 | out high | `wifi_enable` | 1 |
+| 96 | 4.0 | out high | `usb_otg1_vbus` | rear USB power |
+| 97 | 4.1 | in | `usb_otg1_oc` | over-current |
+| 98 | 4.2 | out high | `usb_otg2_vbus` | rear USB power |
+| 99 | 4.3 | in | `usb_otg2_oc` | over-current |
+| 111 | 4.15 | out | `spi_nor_cs` | SPI-NOR chip select |
+
+The last six are not in `c4gpio`; they come from the vendor DTB. The setup
+button (`setup_button`, 1.17) is the `gpio-keys` entry. The two GPIO-mode pads in
+the FEC pin group, `FEC_TX_CLK` (4.21) and `FEC_RX_ER` (4.19), are unused in RMII.
 
 ## What this means for the port
 

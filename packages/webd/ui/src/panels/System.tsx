@@ -196,6 +196,7 @@ function LedSection({ caps, state }: { caps: Capabilities; state: IoState }) {
       <div className="flex flex-wrap gap-4">
         {groups.map((fn) => {
           const chans = leds.filter((l) => l.function === fn);
+          if (isRgb(chans)) return <RgbLed key={fn} fn={fn} chans={chans} state={state} />;
           return (
             <div key={fn} className="min-w-[7rem]">
               <div className="mb-2 text-xs text-muted">{fn}</div>
@@ -237,5 +238,56 @@ function LedSection({ caps, state }: { caps: Capabilities; state: IoState }) {
         </p>
       )}
     </section>
+  );
+}
+
+type Led = NonNullable<Capabilities['leds']>[number];
+const RGB = ['red', 'green', 'blue'] as const;
+
+/** One LED with dimmable red, green and blue channels (the CA-1's status LED):
+    it is one colour, not three switches. */
+const isRgb = (chans: Led[]) =>
+  RGB.every((c) => chans.some((l) => l.colour === c && l.max > 1));
+
+function RgbLed({ fn, chans, state }: { fn: string; chans: Led[]; state: IoState }) {
+  const ch = RGB.map((c) => chans.find((l) => l.colour === c)!);
+  const hex = (n: number) => n.toString(16).padStart(2, '0');
+  const level = (l: Led) => Math.round(((state.led?.[l.slug] ?? 0) / l.max) * 255);
+  const colour = '#' + ch.map((l) => hex(level(l))).join('');
+  const on = colour !== '#000000';
+  const set = (v: string) =>
+    ch.forEach((l, i) => io.setLed(l.slug, (parseInt(v.slice(1 + 2 * i, 3 + 2 * i), 16) / 255) * l.max));
+  return (
+    <div className="min-w-[7rem]">
+      <div className="mb-2 text-xs text-muted">{fn}</div>
+      <div className="flex items-center gap-2">
+        <label
+          title={`${fn}: ${on ? colour : 'off'}`}
+          className="hair relative flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border bg-raised transition hover:border-accent/50"
+        >
+          <span
+            className="h-4 w-4 rounded-full"
+            style={{
+              background: on ? colour : 'transparent',
+              border: `1.5px solid ${on ? colour : '#94a3b8'}`,
+              boxShadow: on ? `0 0 9px ${colour}` : 'none',
+            }}
+          />
+          <input
+            type="color"
+            aria-label={`${fn} colour`}
+            value={on ? colour : '#ffffff'}
+            onChange={(e) => set(e.target.value)}
+            className="absolute inset-0 cursor-pointer opacity-0"
+          />
+        </label>
+        <button
+          onClick={() => set(on ? '#000000' : '#ffffff')}
+          className="hair rounded-lg border px-2.5 py-1.5 text-xs text-ink hover:border-accent/50"
+        >
+          {on ? 'Off' : 'On'}
+        </button>
+      </div>
+    </div>
   );
 }

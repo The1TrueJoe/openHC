@@ -22,8 +22,6 @@
  *      "pwm-control"             (32 kHz Wi-Fi clock)  -> pwm-clock
  *      "control4,usb-overcurrent"(USB port power/OC)   -> regulator-fixed
  *
- * STATUS: NOT YET BOOTED. This compiles as a description but no one has run it.
- *
  * The fsl,pins entries below are raw 6-tuples
  * <mux_reg conf_reg input_reg mux_mode input_val pad_ctrl> copied out of the
  * vendor DTB rather than MX6SL_PAD_* macros from imx6sl-pinfunc.h. The values
@@ -156,6 +154,9 @@
  * serial_* direction hogs into a real consumer (a uart rs485 binding, or a
  * line-holding daemon) rather than adding a second writer.
  *
+ * factory_restore (gpio1 15) is the recessed button U-Boot reads before
+ * bootcmd. It is named, not claimed, so `gpioget` can read it.
+ *
  * eth_phy_reset (gpio2 17), wifi_enable (gpio3 30) and the Bluetooth lines
  * (bt_enable, host_wake_bt, bt_wake_host) are deliberately NOT hogged: they
  * are claimed by &fec, pwrseq_wifi and the &uart2 bluetooth node, and a hog
@@ -164,7 +165,7 @@
 &gpio1 {
 	gpio-line-names =
 		"", "", "", "", "", "", "", "",
-		"zigbee_reset", "", "", "", "", "", "", "",
+		"zigbee_reset", "", "", "", "", "", "", "factory_restore",
 		"zwave_reset", "setup_button", "bt_enable", "", "", "", "", "",
 		"", "", "", "", "", "", "", "";
 
@@ -243,6 +244,15 @@
 		"", "", "", "", "", "", "", "",
 		"", "", "", "", "", "", "", "",
 		"", "", "", "", "zwave_module", "", "wifi_enable", "";
+};
+
+/* USB port power (claimed by the vbus regulators), the vendor's per-port
+ * over-current inputs (unmonitored, see &usbotg1) and the SPI-NOR chip select. */
+&gpio4 {
+	gpio-line-names =
+		"usb_otg1_vbus", "usb_otg1_oc", "usb_otg2_vbus", "usb_otg2_oc",
+		"", "", "", "", "", "", "", "", "", "", "", "spi_nor_cs",
+		"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "";
 };
 
 /* ── UART1 → ttymxc0: the console ─────────────────────────────────────── */
@@ -505,9 +515,9 @@
 	};
 
 	/*
-	 * Last two entries are mux mode 5 (GPIO) rather than FEC signals —
-	 * the vendor group carries the PHY reset and one more control line
-	 * inside the fec pinmux group.
+	 * Last two entries are mux mode 5 (GPIO) rather than FEC signals:
+	 * FEC_TX_CLK (gpio4 21) and FEC_RX_ER (gpio4 19), unused in RMII and
+	 * parked as GPIO by the vendor. The PHY reset (gpio2 17) is not here.
 	 */
 	pinctrl_fec: fecgrp {
 		fsl,pins = <

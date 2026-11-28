@@ -872,8 +872,8 @@ export class Io {
     this.#publish(`ir/${port === null ? 'front' : panel(port)}/send`, pronto);
   /** LEDs are addressed by NAME, not index — they are not a numbered row on
    *  the panel, and their names come from the kernel. */
-  setLed = (slug: string, on: boolean) =>
-    this.#publish(`led/${slug}/set`, on ? 'ON' : 'OFF');
+  setLed = (slug: string, on: boolean | number) =>
+    this.#publish(`led/${slug}/set`, typeof on === 'number' ? String(Math.round(on)) : on ? 'ON' : 'OFF');
   setBaud = (i: number, baud: number) => this.#publish(`serial/${panel(i)}/baud`, String(baud));
   serialWrite = (i: number, data: string) => this.#publish(`serial/${panel(i)}/write`, data);
   /** Point the network receivers at an ALSA output. `id` is a device string like
