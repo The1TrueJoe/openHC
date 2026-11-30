@@ -1,0 +1,91 @@
+diff --git a/drivers/gpu/drm/pvrsgx/1.14.3699939/eurasia_km/services4/srvkm/devices/sgx/sgxkick.c b/drivers/gpu/drm/pvrsgx/1.14.3699939/eurasia_km/services4/srvkm/devices/sgx/sgxkick.c
+index d1eb9b3..faf0349 100644
+--- a/drivers/gpu/drm/pvrsgx/1.14.3699939/eurasia_km/services4/srvkm/devices/sgx/sgxkick.c
++++ b/drivers/gpu/drm/pvrsgx/1.14.3699939/eurasia_km/services4/srvkm/devices/sgx/sgxkick.c
+@@ -146,6 +146,77 @@ static IMG_VOID TaSnap(PVRSRV_KERNEL_MEM_INFO *psCCBMemInfo, IMG_UINT32 ui32Shar
+ 	debugfs_create_blob(name, 0400, NULL, &tasnap_blob[slot]);
+ }
+ 
++/*
++ * (CAP-TAPOLL) capture-only: right after each of the first TAPOLL_SLOTS TA kicks is
++ * queued, read the DPM, event and TE/MTE status registers below in a tight loop for
++ * 20 ms and keep every change with its loop iteration and time, as debugfs blobs
++ * tapoll<N>. Register values only, no memory. Format (LE u32): "TPL1" slot nchanges
++ * iterations elapsed_ns, then nchanges x (iteration t_ns reg value); the first
++ * entries hold the starting values.
++ */
++#include <linux/sched/clock.h>
++#define TAPOLL_SLOTS	3
++#define TAPOLL_MAX	16384
++#define TAPOLL_HDR	5
++static const IMG_UINT32 tapoll_reg[] = {
++	0x12c, 0x118, 0x004, 0x600, 0x604, 0x614, 0x618, 0x61c, 0x620, 0x624, 0x628, 0x62c,
++	0x630, 0x634, 0x638, 0x648, 0x64c, 0x680, 0x684, 0x694, 0x698, 0x6a8, 0x700, 0x710,
++	0x724, 0x728, 0x72c, 0x730, 0x274, 0x26c, 0x224, 0x24c, 0xa74 };
++#define TAPOLL_NREG	(sizeof(tapoll_reg) / sizeof(tapoll_reg[0]))
++static struct debugfs_blob_wrapper tapoll_blob[TAPOLL_SLOTS];
++static IMG_UINT32 tapoll_n;
++
++static IMG_VOID TaPoll(IMG_HANDLE hDevHandle)
++{
++	PVRSRV_SGXDEV_INFO *psDevInfo = ((PVRSRV_DEVICE_NODE *)hDevHandle)->pvDevice;
++	IMG_UINT32 cur[TAPOLL_NREG], *p, n = 0, i, v, it = 0, slot = tapoll_n;
++	u64 t0, t;
++	char name[16];
++
++	if (slot >= TAPOLL_SLOTS)
++		return;
++	p = vmalloc((TAPOLL_HDR + TAPOLL_MAX * 4) * 4);
++	if (!p)
++		return;
++	tapoll_n++;
++	t0 = t = local_clock();
++	for (i = 0; i < TAPOLL_NREG; i++) {
++		cur[i] = OSReadHWReg(psDevInfo->pvRegsBaseKM, tapoll_reg[i]);
++		p[TAPOLL_HDR + 4 * n] = 0;
++		p[TAPOLL_HDR + 4 * n + 1] = 0;
++		p[TAPOLL_HDR + 4 * n + 2] = tapoll_reg[i];
++		p[TAPOLL_HDR + 4 * n + 3] = cur[i];
++		n++;
++	}
++	while (t - t0 < 20000000ull) {
++		it++;
++		if (!(it & 15))
++			t = local_clock();
++		for (i = 0; i < TAPOLL_NREG; i++) {
++			v = OSReadHWReg(psDevInfo->pvRegsBaseKM, tapoll_reg[i]);
++			if (v == cur[i])
++				continue;
++			cur[i] = v;
++			if (n < TAPOLL_MAX) {
++				p[TAPOLL_HDR + 4 * n] = it;
++				p[TAPOLL_HDR + 4 * n + 1] = (IMG_UINT32)(t - t0);
++				p[TAPOLL_HDR + 4 * n + 2] = tapoll_reg[i];
++				p[TAPOLL_HDR + 4 * n + 3] = v;
++				n++;
++			}
++		}
++	}
++	memcpy(&p[0], "TPL1", 4);
++	p[1] = slot;
++	p[2] = n;
++	p[3] = it;
++	p[4] = (IMG_UINT32)(t - t0);
++	tapoll_blob[slot].data = p;
++	tapoll_blob[slot].size = (TAPOLL_HDR + n * 4) * 4;
++	snprintf(name, sizeof(name), "tapoll%u", slot);
++	debugfs_create_blob(name, 0400, NULL, &tapoll_blob[slot]);
++}
++
+ IMG_EXPORT
+ PVRSRV_ERROR SGXDoKickKM(IMG_HANDLE hDevHandle, SGX_CCB_KICK *psCCBKick)
+ {
+@@ -809,6 +880,8 @@ PVRSRV_ERROR SGXDoKickKM(IMG_HANDLE hDevHandle, SGX_CCB_KICK *psCCBKick)
+ 	}
+ 
+ 	eError = SGXScheduleCCBCommandKM(hDevHandle, SGXMKIF_CMD_TA, &psCCBKick->sCommand, KERNEL_ID, 0, hDevMemContext, psCCBKick->bLastInScene);
++	if (eError == PVRSRV_OK)
++		TaPoll(hDevHandle);	/* (CAP-TAPOLL) */
+ 	if (eError == PVRSRV_ERROR_RETRY)
+ 	{
+ 		if (psCCBKick->bFirstKickOrResume && psCCBKick->ui32NumDstSyncObjects > 0)

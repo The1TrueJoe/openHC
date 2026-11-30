@@ -24,6 +24,7 @@ git apply "$here/capture.patch"            # build-time only
 git apply "$here/capture-snap.patch"       # kick snapshots, build-time only
 git apply "$here/capture-xfer.patch"       # transfer command snapshots, build-time only
 git apply "$here/capture-ta.patch"         # TA command snapshots (the command only), build-time only
+git apply "$here/capture-tapoll.patch"     # DPM/event/TE register poll after each TA kick, build-time only
 
 # 2. Config: omap2plus + the capture fragment.
 export ARCH=arm CROSS_COMPILE=${CROSS:-arm-linux-gnueabihf-}
