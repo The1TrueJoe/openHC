@@ -54,6 +54,11 @@ pub fn list() -> Vec<Led> {
             3 => (parts[1].to_string(), parts[2].to_string()),
             _ => (String::new(), name.clone()),
         };
+        // `mmc0::` and the like: a driver's own activity LED with no function,
+        // not something on the front panel.
+        if function.is_empty() {
+            continue;
+        }
         let max = read(&e.path().join("max_brightness"))
             .and_then(|s| s.parse().ok())
             .unwrap_or(1);
