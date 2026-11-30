@@ -1,0 +1,84 @@
+--- a/drivers/gpu/drm/pvrsgx/1.14.3699939/eurasia_km/services4/srvkm/devices/sgx/sgxkick.c
++++ b/drivers/gpu/drm/pvrsgx/1.14.3699939/eurasia_km/services4/srvkm/devices/sgx/sgxkick.c
+@@ -75,6 +75,73 @@
+  @Return ui32Error - success or failure
+ 
+ ******************************************************************************/
++
++/*
++ * (CAP-TA) capture-only: the first TASNAP_SLOTS TA commands as the client wrote
++ * them, bounded by the command itself. Its first word is its size: search back
++ * from the shared part (at most 0x1000 bytes) for a size word whose command ends
++ * exactly at the shared part's end (rule 1), else one that reaches past it and
++ * stays within 0x1000 (rule 2), and copy exactly [start, start + size). If neither,
++ * only the shared part (rule 0). Nothing else of the ring. Debugfs blobs
++ * tasnap<N>. Format (LE u32): "TASN" slot|rule<<16 start end <bytes>
++ */
++#include <linux/debugfs.h>
++#include <linux/vmalloc.h>
++#define TASNAP_SLOTS	4
++static struct debugfs_blob_wrapper tasnap_blob[TASNAP_SLOTS];
++static IMG_UINT32 tasnap_n;
++
++static IMG_UINT32 tasnap_word(const IMG_UINT8 *ccb, IMG_UINT32 off)
++{
++	IMG_UINT32 v;
++
++	memcpy(&v, ccb + off, 4);
++	return v;
++}
++
++static IMG_VOID TaSnap(PVRSRV_KERNEL_MEM_INFO *psCCBMemInfo, IMG_UINT32 ui32Shared)
++{
++	const IMG_UINT8 *ccb = psCCBMemInfo->pvLinAddrKM;
++	IMG_UINT32 shared_end = ui32Shared + sizeof(SGXMKIF_CMDTA_SHARED);
++	IMG_UINT32 from = ui32Shared, end = shared_end, rule = 0, k, sz, n, *p, slot = tasnap_n;
++	char name[16];
++
++	if (slot >= TASNAP_SLOTS || shared_end > psCCBMemInfo->uAllocSize)
++		return;
++	for (k = 0; k <= 0x1000 && k <= ui32Shared; k += 4) {
++		sz = tasnap_word(ccb, ui32Shared - k);
++		if (sz == k + sizeof(SGXMKIF_CMDTA_SHARED)) {
++			from = ui32Shared - k;
++			end = shared_end;
++			rule = 1;
++			break;
++		}
++	}
++	for (k = 0; !rule && k <= 0x1000 && k <= ui32Shared; k += 4) {
++		sz = tasnap_word(ccb, ui32Shared - k);
++		if (sz >= 0x100 && sz <= 0x1000 && !(sz & 3) && ui32Shared - k + sz >= shared_end &&
++		    ui32Shared - k + sz <= psCCBMemInfo->uAllocSize) {
++			from = ui32Shared - k;
++			end = from + sz;
++			rule = 2;
++		}
++	}
++	n = end - from;
++	p = vmalloc(16 + n);
++	if (!p)
++		return;
++	tasnap_n++;
++	memcpy(&p[0], "TASN", 4);
++	p[1] = slot | rule << 16;
++	p[2] = from;
++	p[3] = end;
++	memcpy(&p[4], ccb + from, n);
++	tasnap_blob[slot].data = p;
++	tasnap_blob[slot].size = 16 + n;
++	snprintf(name, sizeof(name), "tasnap%u", slot);
++	debugfs_create_blob(name, 0400, NULL, &tasnap_blob[slot]);
++}
++
+ IMG_EXPORT
+ PVRSRV_ERROR SGXDoKickKM(IMG_HANDLE hDevHandle, SGX_CCB_KICK *psCCBKick)
+ {
+@@ -105,6 +172,7 @@
+ 	/* override QAC warning about stricter alignment */
+ 	/* PRQA S 3305 1 */
+ 	psTACmd = CCB_DATA_FROM_OFFSET(SGXMKIF_CMDTA_SHARED, psCCBMemInfo, psCCBKick, ui32CCBOffset);
++	TaSnap(psCCBMemInfo, psCCBKick->ui32CCBOffset);	/* (CAP-TA) */
+ 
+ 	PVR_TTRACE(PVRSRV_TRACE_GROUP_KICK, PVRSRV_TRACE_CLASS_CMD_START, KICK_TOKEN_DOKICK);
+ 
