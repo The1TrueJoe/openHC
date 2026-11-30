@@ -84,6 +84,9 @@ ohc-flash restore <ip>                   # back to factory
   Control4 controller choice.
 - **[c4-ea-homeassistant](https://github.com/The1TrueJoe/c4-ea-homeassistant)**:
   the Home Assistant and Music Assistant choices.
+- **[openhc-debian](https://github.com/The1TrueJoe/openhc-debian)**: openHC
+  on the EA series with a Debian root filesystem, for `apt` and for projects
+  built on it.
 - **[openhc-minecraft](https://github.com/The1TrueJoe/openhc-minecraft)**:
   Minecraft on an EA's HDMI output.
 
