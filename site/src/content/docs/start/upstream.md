@@ -16,6 +16,7 @@ review are not listed until they are merged or applied.
 | Project | Change | Accepted | Upstream | Why openHC needed it |
 |---|---|---|---|---|
 | Linux (ALSA) | ALSA: hda/generic: Add indep_dig_outs hint | 2026-11-04 | [`dddc85c16`](https://git.kernel.org/pub/scm/linux/kernel/git/tiwai/sound.git/commit/?id=dddc85c161758963d7d9aced4882e3cd6f2e8c61) in sound.git for-next | The HC-800's HDMI output and coax jack play separate streams. |
+| Linux (IIO) | iio: potentiometer: mcp4018: Add Analog Devices AD5246 (6 patches) | 2026-11-26 | [`8bbc156a5b45`](https://git.kernel.org/pub/scm/linux/kernel/git/jic23/iio.git/commit/?id=8bbc156a5b456d7869d43120642c463c5fcd1e78) and five before it in iio.git testing | The EA-3 v2 sets its fan speed through an AD5246 rheostat. |
 | Buildroot | package/nqptp: bump to version 1.2.9 | 2026-10-26 | [`04b8e19efd`](https://gitlab.com/buildroot.org/buildroot/-/commit/04b8e19efd4b7085583cdc3fe099890a04abbc9e) | shairport-sync 5.6 needs nqptp's newer clock interface; without it AirPlay 2 does not play. |
 | shairport-sync | Give each later instance its own D-Bus and MPRIS name, made from its name | 2026-11-01 | [#2324](https://github.com/mikebrady/shairport-sync/pull/2324) | Each AirPlay endpoint on one controller gets its own D-Bus name. |
 | shairport-sync | Add dbus_nametag to name each instance's D-Bus and MPRIS interfaces | 2026-11-03 | [#2330](https://github.com/mikebrady/shairport-sync/pull/2330) | Same, with a name the config chooses. |
@@ -33,6 +34,9 @@ the build, openHC keeps its own copy:
 - **ALSA `indep_dig_outs`**:
   `board/hc800/patches/linux/0001-ALSA-hda-generic-Add-indep_dig_outs-hint.patch`,
   until the kernel openHC builds contains it (expected in 7.5).
+- **AD5246 in mcp4018**:
+  `board/ea/common/patches/linux/0026` to `0029`, until the kernel openHC
+  builds contains the series (expected in 7.5).
 
 openHC also carries other people's upstream fixes until its base has them:
 
