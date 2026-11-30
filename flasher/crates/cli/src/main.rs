@@ -61,7 +61,8 @@ fn help() {
            install [HOST] [--with W] [--zigbee Z] [--images <dir|zip>] [--dry-run] [--yes] [--method M]\n\
                                     install openHC. --with picks what goes on the box:\n\
                                     openhc (default), control4 (a Control4 controller\n\
-                                    again), home-assistant or music-assistant (EA only).\n\
+                                    again), home-assistant or music-assistant (EA only:\n\
+                                    openhc-debian, then the add-on over SSH).\n\
                                     The image is downloaded unless --images names one.\n\
                                     --zigbee control4 (EA, with control4) makes the radio\n\
                                     a Control4 Zigbee access point instead of openHC's.\n\
@@ -731,6 +732,9 @@ fn zigbee_arg(rest: &[String]) -> Option<Zigbee> {
 /// controller again once it is back up — wherever its new DHCP lease put it.
 fn install(rest: &[String]) -> bool {
     let (Some(with), Some(zigbee)) = (with_arg(rest), zigbee_arg(rest)) else { return false };
+    if with.addon().is_some() {
+        return install_with_addon(rest, with);
+    }
     if with != Install::Control4 {
         return install_image(rest, with);
     }
@@ -764,6 +768,38 @@ fn install(rest: &[String]) -> bool {
         return false;
     };
     control4_install(&ip, &ssh, &bundle, zigbee)
+}
+
+/// Home Assistant / Music Assistant: openhc-debian's image, then once the box
+/// is back, the add-on over SSH.
+fn install_with_addon(rest: &[String], with: Install) -> bool {
+    let Some(host) = rest.iter().find(|a| !a.starts_with("--")).cloned().or_else(auto_host) else {
+        return false;
+    };
+    let mac = tp::discover(false).into_iter().find(|f| f.ip == host).and_then(|f| f.mac);
+    if !install_image(rest, with) {
+        return false;
+    }
+    if ["--dry-run", "--no-wait", "--ram-only", "--self-install"].iter().any(|f| rest.iter().any(|a| a == f)) {
+        println!("  (the add-on is not installed: run `ohc-flash install` without that flag, or install.sh by hand once the box is up)");
+        return true;
+    }
+    let p = Progress::stdout();
+    let Some((ip, ssh)) = control4::find_again(&host, mac.as_deref(), 300, &p) else {
+        eprintln!("  openhc-debian is installed, but the box did not come back within 300s");
+        return false;
+    };
+    if let Err(e) = with.install_addon(&ssh, &p) {
+        eprintln!("  openhc-debian is installed, but the add-on failed: {e:#}");
+        return false;
+    }
+    println!("\n  {ip}: {} is installing itself (20-40 minutes on first start).", with.title());
+    if with == Install::HomeAssistant {
+        println!("    Home Assistant:  http://{ip}:8123");
+    }
+    println!("    Music Assistant: http://{ip}:8095");
+    println!("    openHC:          http://{ip}/");
+    true
 }
 
 /// `control4` — make a box already running openHC a Control4 controller again.
@@ -864,10 +900,6 @@ fn install_image(rest: &[String], with: Install) -> bool {
 
     if !with.fits(board) {
         eprintln!("  {} is not available for the {}", with.title(), board.name);
-        return false;
-    }
-    if !with.p1_files().is_empty() && rest.iter().any(|a| a == "--self-install") {
-        eprintln!("  {} needs the two-stage install (it writes a setting to p1); drop --self-install", with.title());
         return false;
     }
     let images = match rest.windows(2).find(|w| w[0] == "--images") {
@@ -977,7 +1009,7 @@ fn install_image(rest: &[String], with: Install) -> bool {
             return false;
         }
     };
-    if let Err(e) = network::stage2_write_rootfs(&ssh2, &rel, sizes, &with.p1_files(), &p) {
+    if let Err(e) = network::stage2_write_rootfs(&ssh2, &rel, sizes, &p) {
         eprintln!("  stage 2 (p1) failed: {e:#}");
         eprintln!("  openHC still auto-boots from RAM; p1 persistence is not set up.");
         return false;
@@ -1050,7 +1082,7 @@ fn rootfs(rest: &[String]) -> bool {
         if !matches!(line.trim(), "y" | "yes") { return false; }
     }
     let p = Progress::stdout();
-    match network::stage2_write_rootfs(&ssh, &rel, None, &[], &p) {
+    match network::stage2_write_rootfs(&ssh, &rel, None, &p) {
         Ok(()) => { println!("\n  done — the box is rebooting into openHC on p1."); true }
         Err(e) => { eprintln!("  stage 2 failed: {e:#}"); false }
     }

@@ -102,6 +102,23 @@ pub fn newest_from(repo: &str) -> Result<GhRelease> {
     latest_release_from(repo).or_else(|_| dev_release_from(repo))
 }
 
+/// The first of a repository's latest release and its `dev` pre-release that
+/// has the asset `pick` looks for: a new kind of asset is on `dev` before a
+/// release carries it.
+pub fn find_asset(repo: &str, pick: impl Fn(&GhRelease) -> Option<Asset>) -> Result<(String, Asset)> {
+    let mut why = Vec::new();
+    for get in [latest_release_from as fn(&str) -> Result<GhRelease>, dev_release_from] {
+        match get(repo) {
+            Ok(r) => match pick(&r) {
+                Some(a) => return Ok((r.tag_name, a)),
+                None => why.push(format!("{} does not have it", r.tag_name)),
+            },
+            Err(e) => why.push(format!("{e:#}")),
+        }
+    }
+    bail!("{repo}: {}", why.join("; "))
+}
+
 fn release_at(url: &str) -> Result<GhRelease> {
     let out = Command::new("curl")
         .args([

@@ -89,6 +89,7 @@ pub fn stage1(ssh: &Ssh, rel: &Release, secure_boot: bool, p: &Progress) -> Resu
             "p1 already holds openHC: stage 2 re-images it, and everything on it is lost".into(),
         ));
     }
+    require_flash_tools(ssh)?;
     if has_mtd(ssh) && !script_slot_armed(ssh)? {
         install_ramboot(ssh, rel, p)?;
         return Ok(None);
@@ -253,6 +254,7 @@ pub fn install_self(ssh: &Ssh, rel: &Release, secure_boot: bool, p: &Progress) -
     let staged = rel
         .get("rootfs.ext2.gz")
         .context("release has no rootfs.ext2.gz (build it: see post-image)")?;
+    require_flash_tools(ssh)?;
 
     let probs = image::ea_problems(Some(kernel), kernel.len() as u64, true, false);
     if let Some(bad) = probs.first() {
@@ -323,13 +325,10 @@ pub fn install_self(ssh: &Ssh, rel: &Release, secure_boot: bool, p: &Progress) -
 /// `sizes` are the read sizes of the autoscript stage 1 left (its return
 /// value); they are recorded in [`AUTOSCRIPT_ENV`] ON P1, the only root that
 /// outlives this boot. `None` (stage 2 run on its own) records nothing.
-/// `files` (absolute paths on the new root) are written to p1 before its first
-/// boot: settings an image reads then.
 pub fn stage2_write_rootfs(
     ssh: &Ssh,
     rel: &Release,
     sizes: Option<(u64, u64)>,
-    files: &[(&str, &[u8])],
     p: &Progress,
 ) -> Result<()> {
     if is_root_on_p1(ssh) {
@@ -363,21 +362,6 @@ pub fn stage2_write_rootfs(
                 "could not record the autoscript sizes in p1:{AUTOSCRIPT_ENV} — later \
                  in-place updates from a no-MTD system will refuse"
             )));
-        }
-    }
-
-    for (path, data) in files {
-        let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
-        let r = ssh.put_stream(
-            data,
-            &format!(
-                "mkdir -p /mnt/ohcp1 && mount /dev/mmcblk0p1 /mnt/ohcp1 && \
-                 {{ mkdir -p /mnt/ohcp1{dir} && cat > /mnt/ohcp1{path}; r=$?; sync; umount /mnt/ohcp1; exit $r; }}"
-            ),
-        );
-        match r {
-            Ok(_) => p.emit(Event::detail(format!("p1:{path} written"))),
-            Err(e) => p.emit(Event::warn(format!("could not write {path} to p1: {e}"))),
         }
     }
 
@@ -468,6 +452,20 @@ fn mtd_erasesize(ssh: &Ssh) -> Result<u64> {
         .trim()
         .parse()
         .context("reading mtd0's erase size")
+}
+
+/// NOR flash needs erasing before a write, and an unerased write only clears
+/// bits: without `flash_erase` (mtd-utils; Debian roots lack it unless
+/// installed) the boot script block would be garbled. Refuse before writing
+/// anything.
+fn require_flash_tools(ssh: &Ssh) -> Result<()> {
+    if has_mtd(ssh) && !ssh.test("-n \"$(command -v flash_erase)\"") {
+        bail!(
+            "this box has no flash_erase (mtd-utils), which writing its boot script needs; \
+             nothing written. On a Debian root: apt install mtd-utils"
+        );
+    }
+    Ok(())
 }
 
 fn has_mtd(ssh: &Ssh) -> bool {
@@ -793,7 +791,7 @@ fn write_mtd_block(ssh: &Ssh, off: u64, data: &[u8]) -> Result<()> {
     ssh.put_stream(
         data,
         &format!(
-            "flash_erase {MTD} {off:#x} {n} >/dev/null 2>&1; \
+            "flash_erase {MTD} {off:#x} {n} >/dev/null 2>&1 || {{ echo 'flash_erase failed' >&2; exit 1; }}; \
              dd of={MTD} bs=65536 seek={blk} count=1 conv=notrunc 2>/dev/null; sync"
         ),
     )
