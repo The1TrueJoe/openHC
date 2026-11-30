@@ -1,18 +1,22 @@
 //! What goes on the box: plain openHC, openHC as a Control4 controller again,
-//! or one of the EA images that carry Home Assistant and Music Assistant
-//! (https://github.com/The1TrueJoe/c4-ea-homeassistant). The front ends offer
-//! the ones that fit the board and download the image themselves, so the user
-//! never picks a file.
+//! or on the EA series Home Assistant or Music Assistant: openhc-debian's image
+//! (openHC with a Debian root) and then c4-ea-homeassistant's add-on, over SSH.
+//! The front ends offer the ones that fit the board and download what they
+//! need themselves, so the user never picks a file.
 
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use ohc_flash_core::board::{Board, Family};
+use ohc_flash_transport as tp;
 
 use crate::{updates, Event, Progress};
 
-/// The repository the Home Assistant and Music Assistant images come from.
+/// openHC with a Debian root, for the EA series.
+pub const DEBIAN_REPO: &str = "The1TrueJoe/openhc-debian";
+/// The Home Assistant and Music Assistant add-on for it.
 pub const HA_REPO: &str = "The1TrueJoe/c4-ea-homeassistant";
+const ADDON: &str = "openhc-ha.tar.gz";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Install {
@@ -70,8 +74,7 @@ impl Install {
         }
     }
 
-    /// Whether the board can run it. The Home Assistant images exist for the EA
-    /// boards only.
+    /// Whether the board can run it. openhc-debian exists for the EA boards only.
     pub fn fits(self, board: &Board) -> bool {
         match self {
             Install::Openhc | Install::Control4 => true,
@@ -83,34 +86,66 @@ impl Install {
     pub fn image(self) -> (&'static str, &'static str) {
         match self {
             Install::Openhc | Install::Control4 => (updates::REPO, "openhc"),
-            Install::HomeAssistant | Install::MusicAssistant => (HA_REPO, "openhc-ha"),
+            Install::HomeAssistant | Install::MusicAssistant => (DEBIAN_REPO, "openhc-debian"),
         }
     }
 
-    /// Files to put on the new root (p1) before its first boot.
-    pub fn p1_files(self) -> Vec<(&'static str, &'static [u8])> {
+    /// The add-on's mode (its install.sh argument), for the choices that add
+    /// one once the image is up.
+    pub fn addon(self) -> Option<&'static str> {
         match self {
-            // The image's Home Assistant start script stands down for this.
-            Install::MusicAssistant => vec![("/etc/ohc-apps.conf", b"HOMEASSISTANT=off\n")],
-            _ => vec![],
+            Install::HomeAssistant => Some("home-assistant"),
+            Install::MusicAssistant => Some("music-assistant"),
+            _ => None,
         }
+    }
+
+    /// On the freshly installed box: download the add-on and run its installer
+    /// (Debian packages and Python, a few minutes; the apps then install
+    /// themselves on their first start).
+    pub fn install_addon(self, ssh: &tp::Ssh, p: &Progress) -> Result<()> {
+        let Some(mode) = self.addon() else { return Ok(()) };
+        p.emit(Event::step(format!("downloading the {} add-on", self.title())));
+        let (tag, asset) =
+            updates::find_asset(HA_REPO, |r| r.assets.iter().find(|a| a.name == ADDON).cloned())?;
+        let tmp = std::env::temp_dir().join(ADDON);
+        updates::download(&asset.url, &tmp)?;
+        let tar = std::fs::read(&tmp)?;
+        let _ = std::fs::remove_file(&tmp);
+        p.emit(Event::detail(format!("{HA_REPO} {tag}: {ADDON}")));
+        p.emit(Event::step(format!(
+            "adding {} to the box (Debian packages and Python: a few minutes)",
+            self.title()
+        )));
+        // The log's tail is what an error shows, not its start.
+        let out = ssh
+            .put_stream(
+                &tar,
+                &format!(
+                    "rm -rf /tmp/ohc-ha && mkdir -p /tmp/ohc-ha && tar xzf - -C /tmp/ohc-ha && \
+                     {{ sh /tmp/ohc-ha/install.sh {mode} >/tmp/ohc-ha.log 2>&1; r=$?; tail -n 12 /tmp/ohc-ha.log; exit $r; }}"
+                ),
+            )
+            .map_err(|e| anyhow::anyhow!("installing the add-on (log: /tmp/ohc-ha.log on the box): {e}"))?;
+        for line in out.lines() {
+            p.emit(Event::detail(line.to_string()));
+        }
+        Ok(())
     }
 
     /// Download the newest image for the board (kept in the temp dir, so a
     /// second install of the same image does not fetch it again).
     pub fn fetch_image(self, board: &Board, p: &Progress) -> Result<PathBuf> {
         let (repo, prefix) = self.image();
-        let rel = updates::newest_from(repo)?;
-        let asset = rel
-            .image_asset_named(prefix, board.name)
-            .with_context(|| format!("{repo} {} has no image for the {}", rel.tag_name, board.name))?;
+        let (tag, asset) = updates::find_asset(repo, |r| r.image_asset_named(prefix, board.name).cloned())
+            .with_context(|| format!("no image for the {}", board.name))?;
         let dest = std::env::temp_dir().join(&asset.name);
         let have = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
         if asset.size == 0 || have != asset.size {
             p.emit(Event::step(format!("downloading {}", asset.name)));
             updates::download(&asset.url, &dest)?;
         }
-        p.emit(Event::detail(format!("{repo} {}: {}", rel.tag_name, dest.display())));
+        p.emit(Event::detail(format!("{repo} {tag}: {}", dest.display())));
         Ok(dest)
     }
 }
@@ -157,8 +192,10 @@ mod tests {
     }
 
     #[test]
-    fn only_music_assistant_writes_to_p1() {
-        assert!(Install::HomeAssistant.p1_files().is_empty());
-        assert_eq!(Install::MusicAssistant.p1_files()[0].0, "/etc/ohc-apps.conf");
+    fn the_assistants_are_the_debian_image_plus_the_add_on() {
+        assert_eq!(Install::HomeAssistant.image(), (DEBIAN_REPO, "openhc-debian"));
+        assert_eq!(Install::MusicAssistant.addon(), Some("music-assistant"));
+        assert_eq!(Install::Control4.addon(), None);
+        assert_eq!(Install::Openhc.image().0, updates::REPO);
     }
 }

@@ -145,6 +145,8 @@ enum Phase {
     Finishing,
     /// openHC is in; now the Control4 extension (openhc-control4).
     Control4,
+    /// openhc-debian is in; now the Home Assistant add-on.
+    Addon,
     Done,
     Failed,
 }
@@ -272,10 +274,12 @@ struct Shared {
     /// A release image just downloaded, waiting for the UI thread to open it
     /// (set off-thread, consumed in `render`, same pattern as a dropped file).
     downloaded_image: Option<PathBuf>,
-    /// The newest openHC and Home Assistant image releases (a published
-    /// release, else the rolling dev one), for which choices have an image.
+    /// The newest openHC and openhc-debian releases (a published release,
+    /// else the rolling dev one), for which choices have an image.
     img_openhc: Option<GhRelease>,
-    img_ha: Option<GhRelease>,
+    img_debian: Option<GhRelease>,
+    /// Why the add-on did not install, when the image did.
+    addon_error: Option<String>,
     /// Which image family (`Install::image`) the loaded release was downloaded
     /// for, so switching between choices that share an image fetches nothing.
     loaded_image: Option<(&'static str, &'static str)>,
@@ -1090,7 +1094,7 @@ impl App {
         ui.add_space(10.0);
 
         for i in Install::ALL.into_iter().filter(|i| i.fits(b)) {
-            let rel = if i.image().0 == choice::HA_REPO { &sh.img_ha } else { &sh.img_openhc };
+            let rel = if i.image().0 == choice::DEBIAN_REPO { &sh.img_debian } else { &sh.img_openhc };
             // Unknown until GitHub answers; only a release without this board's
             // image rules a choice out.
             let missing = rel.as_ref().is_some_and(|r| r.image_asset_named(i.image().1, b.name).is_none());
@@ -1137,7 +1141,7 @@ impl App {
             });
             ui.add_space(6.0);
         }
-        if sh.img_openhc.is_none() && sh.img_ha.is_none() {
+        if sh.img_openhc.is_none() && sh.img_debian.is_none() {
             if let Some(e) = &sh.latest_error {
                 ui.label(RichText::new(format!("GitHub did not answer: {e}")).color(WARN));
             }
@@ -1351,9 +1355,19 @@ impl App {
             Some(Phase::Done) if matches!(self.with, Some(Install::HomeAssistant | Install::MusicAssistant)) => {
                 ui.heading(RichText::new("Done").color(OK));
                 ui.add_space(8.0);
+                if let Some(e) = &sh.addon_error {
+                    ui.label(
+                        RichText::new(format!(
+                            "openHC (with Debian) is installed, but adding the apps did not finish: {e}. \
+                             The guide below shows how to add them by hand."
+                        ))
+                        .color(WARN),
+                    );
+                    ui.add_space(6.0);
+                }
                 ui.label(
-                    "openHC is installed and the controller is restarting. On this first start it \
-                     downloads and installs its apps, which takes a while on this hardware.",
+                    "The apps are on the box. On their first start they download and install \
+                     themselves, which takes a while on this hardware.",
                 );
                 ui.add_space(6.0);
                 let ha = self.with == Some(Install::HomeAssistant);
@@ -1470,6 +1484,7 @@ impl App {
                     ),
                     Phase::Finishing => ("Writing the system files", None),
                     Phase::Control4 => ("Setting it up for Control4", None),
+                    Phase::Addon => ("Adding Home Assistant and Music Assistant", None),
                     _ => unreachable!(),
                 };
                 ui.label(RichText::new(label).strong());
@@ -1644,6 +1659,7 @@ impl App {
         sh.error = None;
         sh.control4_driver = None;
         sh.control4_error = None;
+        sh.addon_error = None;
         sh.phase = Some(if finish_only { Phase::Restarting } else { Phase::Writing });
         if !finish_only {
             sh.stage1_done = false;
@@ -1651,8 +1667,18 @@ impl App {
 
         spawn(sh, shared, "Installing…", move |s| {
             let p = sink(s);
-            let files = with.p1_files();
-            let out = run_install(s, &p, &ssh, &host, &rel, m, secure, self_install, finish_only, &files);
+            let out = run_install(s, &p, &ssh, &host, &rel, m, secure, self_install, finish_only);
+            if out.is_ok() && with.addon().is_some() && !self_install {
+                s.lock().unwrap().phase = Some(Phase::Addon);
+                let r = control4::find_again(&host, mac.as_deref(), REBOOT_WAIT, &p)
+                    .ok_or_else(|| "the box did not come back on the network in time".to_string())
+                    .and_then(|(_, ssh)| with.install_addon(&ssh, &p).map_err(|e| format!("{e:#}")));
+                if let Err(e) = r {
+                    let mut g = s.lock().unwrap();
+                    g.push(Lvl::Warn, e.clone());
+                    g.addon_error = Some(e);
+                }
+            }
             if out.is_ok() && c4 {
                 s.lock().unwrap().phase = Some(Phase::Control4);
                 let r = run_control4(&p, &host, mac.as_deref(), b, on_box, zigbee);
@@ -1693,9 +1719,9 @@ impl App {
                 Err(e) => s.lock().unwrap().latest_error = Some(format!("{e:#}")),
             }
             let openhc = updates::newest_from(updates::REPO).ok();
-            let ha = updates::newest_from(choice::HA_REPO).ok();
+            let debian = updates::newest_from(choice::DEBIAN_REPO).ok();
             let mut g = s.lock().unwrap();
-            (g.img_openhc, g.img_ha) = (openhc, ha);
+            (g.img_openhc, g.img_debian) = (openhc, debian);
         });
     }
 
@@ -1874,7 +1900,6 @@ fn run_install(
     secure_boot: bool,
     self_install: bool,
     finish_only: bool,
-    files: &[(&str, &[u8])],
 ) -> Result<(), String> {
     // The HC-800 flows are SINGLE STAGE. The EA install has to reboot into a RAM
     // installer halfway through because p1 is the running root and a mounted
@@ -1911,11 +1936,6 @@ fn run_install(
     let mut sizes = None;
     if !finish_only {
         if self_install {
-            if !files.is_empty() {
-                return Err("this choice needs the standard install (it writes a setting to the \
-                            system partition); untick the one-shot self-install"
-                    .into());
-            }
             network::install_self(ssh, rel, secure_boot, p).map_err(|e| format!("{e:#}"))?;
             return Ok(());
         }
@@ -1942,7 +1962,7 @@ fn run_install(
         g.phase = Some(Phase::Finishing);
         g.wait = None;
     }
-    network::stage2_write_rootfs(&ssh2, rel, sizes, files, p).map_err(|e| format!("{e:#}"))
+    network::stage2_write_rootfs(&ssh2, rel, sizes, p).map_err(|e| format!("{e:#}"))
 }
 
 /// After openHC is in: download openhc-control4 and, where the box side runs,
@@ -2134,7 +2154,7 @@ mod tests {
         // each so a change to one is caught even with no hardware attached.
         app.step = Step::Install;
         app.forced = Some(board::by_name("ea3-v2").unwrap());
-        for phase in [Phase::Writing, Phase::Restarting, Phase::Finishing, Phase::Control4, Phase::Done, Phase::Failed] {
+        for phase in [Phase::Writing, Phase::Restarting, Phase::Finishing, Phase::Control4, Phase::Addon, Phase::Done, Phase::Failed] {
             app.shared.lock().unwrap().phase = Some(phase);
             pass(&mut app);
         }
@@ -2189,7 +2209,7 @@ mod tests {
         {
             let mut g = app.shared.lock().unwrap();
             g.img_openhc = g.latest.clone();
-            g.img_ha = Some(serde_json::from_str(r#"{"tag_name":"dev","assets":[]}"#).unwrap());
+            g.img_debian = Some(serde_json::from_str(r#"{"tag_name":"dev","assets":[]}"#).unwrap());
         }
         app.step = Step::Images;
         for i in Install::ALL {
@@ -2203,6 +2223,8 @@ mod tests {
         pass(&mut app);
         app.with = Some(Install::HomeAssistant);
         app.shared.lock().unwrap().phase = Some(Phase::Done);
+        pass(&mut app);
+        app.shared.lock().unwrap().addon_error = Some("no network".into());
         pass(&mut app);
     }
 }
