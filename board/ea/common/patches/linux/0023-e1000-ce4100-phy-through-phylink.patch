@@ -2,17 +2,25 @@ e1000: attach a CE4100 PHY through phylink
 
 If the device's OF node has a phy-handle, register the MAC's MDIO bus
 from the node's "mdio" child and let phylink connect the PHY when the
-interface is opened. The bus is registered only when phylink manages
-the link, and e1000's own PHY accesses are refused then, so the bus lock
+interface is opened. The bus is registered only when phylink manages the
+link, and e1000's own PHY accesses are refused then, so the bus lock
 alone serializes MDIO accesses and they can sleep while they wait. The
-bus is unregistered before the MDIO registers are unmapped.
+bus is unregistered before the MDIO registers are unmapped. The MAC adds
+no RGMII delays: phy-mode goes to the PHY as is, and the RTL8211E test
+board runs 1G with rgmii-id.
 
 Without a phy-handle, nothing changes.
 
 Author: Joseph Telaak <joseph@telaak.dev>
 ---
+ drivers/net/ethernet/intel/e1000/e1000.h      |   2 +
+ drivers/net/ethernet/intel/e1000/e1000_hw.c   |  56 ++++++++++
+ drivers/net/ethernet/intel/e1000/e1000_hw.h   |   2 +
+ drivers/net/ethernet/intel/e1000/e1000_main.c | 101 ++++++++++++++++--
+ 4 files changed, 155 insertions(+), 6 deletions(-)
+
 diff --git a/drivers/net/ethernet/intel/e1000/e1000.h b/drivers/net/ethernet/intel/e1000/e1000.h
-index 0c1986e..348e2ab 100644
+index 0c1986e16d76..348e2ab71f29 100644
 --- a/drivers/net/ethernet/intel/e1000/e1000.h
 +++ b/drivers/net/ethernet/intel/e1000/e1000.h
 @@ -42,6 +42,7 @@
@@ -32,7 +40,7 @@ index 0c1986e..348e2ab 100644
  	struct phylink_config phylink_config;
  	/* phylink's link state vs. MAC resets and TX enable */
 diff --git a/drivers/net/ethernet/intel/e1000/e1000_hw.c b/drivers/net/ethernet/intel/e1000/e1000_hw.c
-index 58e2d23..181e684 100644
+index 58e2d23009a7..181e684e4a0e 100644
 --- a/drivers/net/ethernet/intel/e1000/e1000_hw.c
 +++ b/drivers/net/ethernet/intel/e1000/e1000_hw.c
 @@ -6,6 +6,7 @@
@@ -106,7 +114,7 @@ index 58e2d23..181e684 100644
   * e1000_read_phy_reg - read a phy register
   * @hw: Struct containing variables accessed by shared code
 diff --git a/drivers/net/ethernet/intel/e1000/e1000_hw.h b/drivers/net/ethernet/intel/e1000/e1000_hw.h
-index c28f811..acdd12a 100644
+index c28f811fadb0..acdd12a1320e 100644
 --- a/drivers/net/ethernet/intel/e1000/e1000_hw.h
 +++ b/drivers/net/ethernet/intel/e1000/e1000_hw.h
 @@ -273,6 +273,8 @@ void e1000_set_media_type(struct e1000_hw *hw);
@@ -119,10 +127,10 @@ index c28f811..acdd12a 100644
  void e1000_config_collision_dist(struct e1000_hw *hw);
  s32 e1000_check_for_link(struct e1000_hw *hw);
 diff --git a/drivers/net/ethernet/intel/e1000/e1000_main.c b/drivers/net/ethernet/intel/e1000/e1000_main.c
-index 5a493f2..3f6f678 100644
+index 5552c7bcc15e..e8c458c9f87a 100644
 --- a/drivers/net/ethernet/intel/e1000/e1000_main.c
 +++ b/drivers/net/ethernet/intel/e1000/e1000_main.c
-@@ -928,6 +928,72 @@ static int e1000_init_hw_struct(struct e1000_adapter *adapter,
+@@ -933,6 +933,72 @@ static int e1000_init_hw_struct(struct e1000_adapter *adapter,
  	return 0;
  }
  
@@ -195,7 +203,7 @@ index 5a493f2..3f6f678 100644
  static struct e1000_adapter *e1000_from_phylink(struct phylink_config *config)
  {
  	return netdev_priv(to_net_dev(config->dev));
-@@ -997,9 +1063,10 @@ static const struct phylink_mac_ops e1000_phylink_mac_ops = {
+@@ -1002,9 +1068,10 @@ static const struct phylink_mac_ops e1000_phylink_mac_ops = {
   * e1000_phylink_init - hand the link of a CE4100 to phylink
   * @adapter: board private structure
   *
@@ -209,7 +217,7 @@ index 5a493f2..3f6f678 100644
   *
   * Return: 0 if phylink is not used or is set up, else an error.
   */
-@@ -1010,8 +1077,10 @@ static int e1000_phylink_init(struct e1000_adapter *adapter)
+@@ -1015,8 +1082,10 @@ static int e1000_phylink_init(struct e1000_adapter *adapter)
  	struct e1000_hw *hw = &adapter->hw;
  	phy_interface_t interface;
  	struct phylink *phylink;
@@ -221,7 +229,7 @@ index 5a493f2..3f6f678 100644
  		return 0;
  
  	if (of_get_phy_mode(np, &interface) ||
-@@ -1027,10 +1096,18 @@ static int e1000_phylink_init(struct e1000_adapter *adapter)
+@@ -1032,10 +1101,18 @@ static int e1000_phylink_init(struct e1000_adapter *adapter)
  				   MAC_100 | MAC_1000FD;
  	phy_interface_set_rgmii(config->supported_interfaces);
  
@@ -241,7 +249,7 @@ index 5a493f2..3f6f678 100644
  
  	adapter->phylink = phylink;
  	hw->phylink = true;
-@@ -1051,6 +1128,7 @@ static void e1000_phylink_destroy(struct e1000_adapter *adapter)
+@@ -1056,6 +1133,7 @@ static void e1000_phylink_destroy(struct e1000_adapter *adapter)
  
  	phylink_destroy(adapter->phylink);
  	adapter->phylink = NULL;
@@ -249,7 +257,7 @@ index 5a493f2..3f6f678 100644
  }
  
  /**
-@@ -1525,6 +1603,13 @@ int e1000_open(struct net_device *netdev)
+@@ -1530,6 +1608,13 @@ int e1000_open(struct net_device *netdev)
  
  	netif_carrier_off(netdev);
  
@@ -263,7 +271,7 @@ index 5a493f2..3f6f678 100644
  	/* allocate transmit descriptors */
  	err = e1000_setup_all_tx_resources(adapter);
  	if (err)
-@@ -1581,6 +1666,8 @@ err_setup_rx:
+@@ -1586,6 +1671,8 @@ int e1000_open(struct net_device *netdev)
  	e1000_free_all_tx_resources(adapter);
  err_setup_tx:
  	e1000_reset(adapter);
@@ -272,7 +280,7 @@ index 5a493f2..3f6f678 100644
  
  	return err;
  }
-@@ -1611,8 +1698,10 @@ int e1000_close(struct net_device *netdev)
+@@ -1616,8 +1703,10 @@ int e1000_close(struct net_device *netdev)
  	set_bit(__E1000_DOWN, &adapter->flags);
  	clear_bit(__E1000_RESETTING, &adapter->flags);
  

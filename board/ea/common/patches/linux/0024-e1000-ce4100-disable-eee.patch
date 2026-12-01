@@ -11,11 +11,14 @@ disables EEE in the PHY.
 
 Author: Joseph Telaak <joseph@telaak.dev>
 ---
+ drivers/net/ethernet/intel/e1000/e1000_main.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
 diff --git a/drivers/net/ethernet/intel/e1000/e1000_main.c b/drivers/net/ethernet/intel/e1000/e1000_main.c
-index 3f6f678..fa66751 100644
+index e8c458c9f87a..9baf2ebabf8b 100644
 --- a/drivers/net/ethernet/intel/e1000/e1000_main.c
 +++ b/drivers/net/ethernet/intel/e1000/e1000_main.c
-@@ -1053,10 +1053,26 @@ static void e1000_mac_link_up(struct phylink_config *config,
+@@ -1058,10 +1058,26 @@ static void e1000_mac_link_up(struct phylink_config *config,
  	mutex_unlock(&adapter->phylink_lock);
  }
  
