@@ -170,6 +170,7 @@
 			 * link to the switch (ea-switch.dtsi) or a PHY
 			 * (ea-gbe-phy.dtsi) */
 			gbe: ethernet@c,0 {
+				compatible = "pci8086,2e6e";
 				reg = <0x16000 0 0 0 0>;
 			};
 
