@@ -178,6 +178,59 @@ Points that matter for the port:
 
 See [installing on the HC-800](/build/install/#hc-800) for the exact steps.
 
+## openhc-debian: a Debian root, and Home Assistant
+
+The flasher's **Home Assistant** choice installs
+[openhc-debian](https://github.com/The1TrueJoe/openhc-debian) instead of
+openHC's RAM image. Then it adds c4-ea-homeassistant's add-on (Home Assistant
+and Music Assistant). The layout:
+
+| Where | What |
+|---|---|
+| `sda3` `/boot/openhc-bzImage` | openHC's kernel, as always |
+| `sda3` `/boot/openhc-initrd.gz` | a small **loader** (ACPI tables cpio + busybox), not openHC's initramfs |
+| `sda4` `/openhc-root.ext4` | the Debian root, loop-mounted as `/` (sda4 itself is at `/mnt/ohc-host`) |
+| `sda4` `/openhc/` | `/data`: openHC's settings, and HA's and MA's venvs and config |
+
+The loader unpacks a new root left at `sda4:/openhc-root.ext4.gz` over the old
+one at boot. That takes about 6 minutes for the ~1.8 GB root. `growroot` then
+grows the root into the partition's free space, keeping room for `/data` and
+for the next update's `.gz`. What `/data` already holds counts towards that
+room, down to 1 GB.
+
+### Updating it from the web page
+
+The System page's **Software update** works on this box too. `updated` sees
+`variant=debian-…` in `/etc/openhc-release`, follows openhc-debian's
+releases, and compares `image_version=`. Installing does the following:
+
+1. The ~450 MB zip is read as it downloads and never stored, since sda4 has
+   well under twice that free. The root `.gz` goes to sda4, CRC- and
+   space-checked, then renamed into place. The kernel and loader go to sda3.
+   sda1, sda2, the MBR and the running root file are not written.
+2. It reboots. The loader unpacks the new root.
+3. The new root has no Home Assistant. `updated` noted the add-on's mode in
+   `/data/ohc/addon-pending` before the reboot, so it now fetches the add-on
+   and runs its `install.sh` (state `finishing`, retried every 5 minutes;
+   log `/data/ohc/addon-install.log`). The venvs on `/data` are reused, so
+   this takes minutes, not the 20+ of a first install.
+
+Anything installed with `apt` by hand is replaced along with the root. There
+is no boot-once on an update (the flasher's first install has one). A new
+root that fails to boot makes the loader reboot again and again. The way out
+is the GRUB menu over serial, or the ID button (Control4's factory restore).
+
+Before this, `updated` read openHC's version from the release file, so its
+Install would have put openHC's own initramfs over the loader. It also died
+with SIGILL on its first HTTPS check: the runner's GCC built ring's C with
+AVX, and the D525 is Bonnell. `packages/.cargo/config.toml` now pins
+`-march=bonnell` for the x86_64 C shims.
+
+Measured on the unit (2026-12-02, dev image over itself, HA and MA
+installed): the download and write took ~8 min while HA ran. The unpack at
+boot took ~6 min. The add-on re-add took ~6 min. The Zigbee bridge resumed
+its network (channel 15). All four AirPlay endpoints came back.
+
 ## Serial: five 8250 UARTs in the ISA range
 
 ```
