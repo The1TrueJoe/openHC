@@ -32,13 +32,20 @@ function UpdateSection() {
     if (u?.state === 'error') toastError(u.error ?? 'failed', 'Software update', 'update-error');
   }, [u?.state, u?.error]);
   if (!u) return null;
-  const busy = ['checking', 'downloading', 'installing', 'rebooting'].includes(u.state);
+  const busy = ['checking', 'downloading', 'installing', 'rebooting', 'finishing'].includes(u.state);
+  const debian = u.image === 'openhc-debian';
+  const app = u.addon === 'music-assistant' ? 'Music Assistant' : 'Home Assistant';
   const when = u.checked_at ? new Date(u.checked_at * 1000).toLocaleString() : null;
   const doing: Record<string, string> = {
     checking: 'Checking…',
-    downloading: `Downloading ${u.latest ?? ''}… ${u.progress ?? 0}%`,
+    downloading: debian ? `Downloading and writing ${u.latest ?? ''}… ${u.progress ?? 0}%`
+      : `Downloading ${u.latest ?? ''}… ${u.progress ?? 0}%`,
     installing: `Installing ${u.latest ?? ''}…`,
-    rebooting: 'Installed — rebooting. This page will reconnect when the controller is back.',
+    rebooting: debian
+      ? 'Installed — rebooting. The first boot unpacks the new system (a few minutes); this page reconnects when the controller is back.'
+      : 'Installed — rebooting. This page will reconnect when the controller is back.',
+    finishing: u.error ? `Updated; ${u.error}`
+      : `Updated — adding ${app} back (Debian packages and Python: a few minutes; its settings are kept).`,
   };
   return (
     <section className="hair rounded-xl border bg-panel p-4">
@@ -47,7 +54,7 @@ function UpdateSection() {
         Software update
       </h2>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs">
-        <span>Running <code>{u.current}</code></span>
+        <span>Running {debian && <>openhc-debian </>}<code>{u.current}</code></span>
         <label className="flex items-center gap-2">
           Channel
           <select
@@ -87,7 +94,11 @@ function UpdateSection() {
               </button>
             ) : (
               <>
-                <span className="text-xs">Downloads, installs and reboots the controller.</span>
+                <span className="text-xs">
+                  {debian
+                    ? 'Replaces the Debian system (your settings, and Home Assistant\'s, stay; anything else installed with apt does not), then reboots.'
+                    : 'Downloads, installs and reboots the controller.'}
+                </span>
                 <button onClick={() => { setArmed(false); io.updateInstall(); }}
                         className="rounded-lg bg-accent/30 px-3 py-1.5 text-xs font-medium transition hover:bg-accent/40">
                   Install and reboot
@@ -101,7 +112,9 @@ function UpdateSection() {
           </div>
         ) : (
           <p className="mt-2 text-xs text-muted">
-            This board installs updates with <code>ohc-flash</code> for now; on-box install is coming.
+            {debian
+              ? <>openhc-debian on this board updates with <code>ohc-flash</code> (the flasher's Home Assistant choice) for now.</>
+              : <>This board installs updates with <code>ohc-flash</code> for now; on-box install is coming.</>}
           </p>
         )
       )}

@@ -173,15 +173,20 @@ export interface ApplyResult {
 }
 
 /** Software updates (updated, retained `system/update`). `installable` is
- *  false on boards with no on-box installer yet (they update with ohc-flash). */
+ *  false on boards with no on-box installer yet (they update with ohc-flash).
+ *  `image` is what the box runs and updates from: openHC's own image, or
+ *  openhc-debian's (whose update re-adds Home Assistant afterwards: `addon`,
+ *  state `finishing`). */
 export interface UpdateStatus {
   channel: 'stable' | 'dev';
   board: string;
+  image: 'openhc' | 'openhc-debian';
   current: string;
   latest: string | null;
   available: boolean;
   installable: boolean;
-  state: 'idle' | 'checking' | 'downloading' | 'installing' | 'rebooting' | 'error';
+  addon: 'home-assistant' | 'music-assistant' | null;
+  state: 'idle' | 'checking' | 'downloading' | 'installing' | 'rebooting' | 'finishing' | 'error';
   progress: number | null;
   error: string | null;
   checked_at: number | null;
