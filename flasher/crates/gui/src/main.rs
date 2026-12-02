@@ -1034,7 +1034,8 @@ impl App {
                 }
                 ui.label(RichText::new("What the install will do").strong());
                 ui.add_space(4.0);
-                for s in &plan.steps {
+                let extra = self.with.map(|i| i.steps(b)).unwrap_or_default();
+                for s in plan.steps.iter().chain(&extra) {
                     ui.label(format!("• {s}"));
                 }
                 ui.add_space(8.0);

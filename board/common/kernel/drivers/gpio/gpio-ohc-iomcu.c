@@ -1639,7 +1639,8 @@ static void ohc_pulse_reset(struct ohc_iomcu *mcu)
 	} else if (device_reset_optional(mcu->dev)) {	/* _RST, no reset controller */
 		dev_warn(mcu->dev, "_RST failed\n");
 	}
-	msleep(500);	/* a TM4C bootloader misses a knock under ~210 ms */
+	/* EA-1's TM4C bootloader misses a knock < ~210 ms after release */
+	msleep(500);
 }
 
 /* A firmware node that resets the part itself (ACPI _RST), for a line ACPI can't name. */

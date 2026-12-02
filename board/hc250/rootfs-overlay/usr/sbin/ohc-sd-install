@@ -21,6 +21,7 @@ set -e
 DEV=${OHC_SD_DEV:-/dev/mmcblk0}
 P2=${DEV}p2; P3=${DEV}p3; P4=${DEV}p4
 IMG=openhc.img
+PREV=openhc.prev
 EEPROM=/sys/bus/i2c/devices/0-0050/eeprom
 TRY=6
 STOCK_IO=stock-io
@@ -88,6 +89,9 @@ put_image() {
     [ "$magic" = 27051956 ] || { rm -f "$mnt/$IMG.new"; die "not a uImage"; }
     dd if="$mnt/$IMG.new" bs=1 skip=32 count=32 2>/dev/null | grep -q hc250 \
         || { rm -f "$mnt/$IMG.new"; die "uImage is not an hc250 image"; }
+    # The image this replaces stays as openhc.prev: U-Boot's third try boots it.
+    rm -f "$mnt/$PREV" "$mnt/openhc.bad"
+    [ -f "$mnt/$IMG" ] && mv "$mnt/$IMG" "$mnt/$PREV"
     mv "$mnt/$IMG.new" "$mnt/$IMG"; sync
     echo "image: $(ls -l "$mnt/$IMG" | awk '{print $5}') bytes on $P3"
     umount "$mnt"; trap - EXIT

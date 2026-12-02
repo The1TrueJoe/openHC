@@ -299,6 +299,17 @@ openHC → stock over `RESET`, repeatedly. One write's first attempt got no ACK
 after the reset pulse and the second worked; the retry covers it. Writing
 stock's full 60 KB slot takes about 90 s (one `GET_STATUS` per 32-byte packet).
 
+Done on an EA-1 (TM4C, 2026-12-02): the image runs and the pin table applies
+(15 of 15); all five emitters take a send; `restore iomcu` writes Control4's 1.0.36
+back over `RESET`. The way back to openHC found the reset pulse too short: the
+TM4C bootloader ignores a knock sent less than about 210 ms after reset is
+released (0 of 6 at 200 ms, 6 of 6 at 210 ms or more, measured from user space),
+and the driver knocked at 200 ms, so all three tries failed. It now waits 500 ms.
+The EA-3's one missed first attempt was probably the same thing.
+
+Done on the HC-250 (LM3S, 2026-12-02): relay 1 switches and reads back, the
+contact reads, and all five emitters take a send.
+
 Accepted on the EA-3 without being exercised one by one, since the same image
 and pin table carry them: IR duty, channels gated together, the front blaster,
 the receiver capture on WT5CCP0, the combo-jack mode lines, the heartbeat,
@@ -324,14 +335,17 @@ time.
 
 Left:
 
-- The HC-250's IR out and receiver, and the relay heard switching.
-- The HC-800's IR out and receiver on PD4 (carrier or envelope), and its gates:
-  polarity, and which line goes with which carrier (both inferred in the decode).
-  Its front blaster doesn't reach its receiver, under stock or openHC, so this
-  needs a learner or a remote at the bench. Its relays heard switching, and a
-  contact closed.
-- A write cut short by a real power cut (a cancelled write is covered).
-- `restore stock` end to end on each family (`restore iomcu` works on the EA-3
-  and the HC-800).
+- IR out on the air and the receiver, on the EA-1, the HC-250 and the HC-800.
+  No learner is attached, and no box's receiver picks up its own emitters
+  (under stock or openHC on the HC-800) or another box's. The HC-250's and the
+  HC-800's relays have not been heard switching, nor an HC-800 contact closed.
+- Stock → openHC over the reset line on the EA-1, with the 500 ms wait.
+- The HC-800's receiver on PD4 (carrier or envelope), and its gates: polarity,
+  and which line goes with which carrier (both inferred in the decode).
+- A write cut short by a real power cut (a cancelled write is covered, on the
+  HC-800).
+- `restore stock` end to end on each family (`restore iomcu` works on the EA-3,
+  the EA-1 and the HC-800). On the HC-250 it ends in Control4's
+  `restoresystem`, which writes the NAND.
 
 The HC-800 sets `firmware-name` once its items are done.

@@ -126,8 +126,7 @@ Noise in `dmesg`, none of it blocking: `twl4030_keypad` (no keymap; the board ha
 no keypad), `omap_ssi_port` (-2), `ti-sysc 48318000` (-16), and one L3 in-band
 error early in boot.
 
-MADC raw values on an idle unit: ch2 257, ch6 154, ch7 567, ch8 761, ch12 572,
-the rest near 0. Which inputs are wired to what is not mapped yet.
+What the MADC inputs measure: [MADC](#madc-2026-12-02).
 
 ## Installing to the SD card
 
@@ -469,12 +468,83 @@ into the outputs.
 request; iod polls the IO-MCU's relay and contact lines, so the kernel log
 filled within minutes. The HC-250 fragment turns it off.
 
+## MADC (2026-12-02)
+
+The TPS65950's monitoring ADC is mainline's `twl4030-madc`, `iio:device0`.
+Stock never reads it: its kernel has no MADC driver, and nothing on the 2.10.6
+rootfs reads one. So the map below comes from the TPS65950 datasheet (which
+balls each input shares) and from readings on the unit.
+
+Readings were taken after 14 h up, with the die sensor at 73–75 °C. The voltage is
+at the ball, or the measured quantity for the internal inputs (`in_voltageN_input`,
+mV).
+
+| Ch | Input (ball) | Raw | Voltage | What it is |
+|---|---|---|---|---|
+| 0 | ADCIN0, battery type (H4) | 0 | 0 | Grounded (reads 0 with the driver's 10 µA source on) |
+| 1 | ADCIN1, battery temperature (J3) | 0 | 0 | Grounded; ignore `in_temp1_input`, which is the battery-table value of 0 |
+| 2 | ADCIN2 (G3) | 235–239 | 0.58 V | **Temperature dependent**, see below |
+| 3 | ADCIN3 = USB CTSI (P11) | 6–7 | 15 mV | Carkit pin, unused |
+| 4 | ADCIN4 = USB TXAF (N8) | 14–23 | 40 mV | Carkit pin, unused |
+| 5 | ADCIN5 = USB RTSO (N11) | 26–32 | 70 mV | Carkit pin, unused |
+| 6 | ADCIN6 = USB RXAF (N9) | 148–158 | 0.37 V | Carkit pin; steady apart from noise, not identified |
+| 7 | ADCIN7 = codec PreDriv.RIGHT (B8) | 558–568 | 1.37 V | **A board signal**, not identified |
+| 8 | VBUS (internal) | 737–917 | 5.0–6.2 V | Does not follow the rear USB 5 V, see below |
+| 9 | VBACKUP (internal) | 0 | 0 | No backup cell |
+| 10 | ICHG (internal) | 1 | — | No charger |
+| 11 | VAC (internal) | 0 | 0 | No charger input (`twl4030_ac` reads it: offline) |
+| 12 | **VBAT** (internal) | 572–574 | **3.36 V** | The TPS65950's main supply, the 3.3 V rail |
+| 13, 14 | reserved | 24, 5 | — | — |
+| 15 | internal | 1 | — | Nothing |
+
+ADCIN3–6 share their balls with the USB PHY's carkit/UART pins. The driver
+switches those balls to the MADC at probe (`SEL_MADC_MCPC`).
+
+**VBAT** is the one input with a known meaning that is worth watching. The DT puts it
+on `iio-hwmon` as `iio_hwmon_vbat`, `in1_input` in mV:
+
+```sh
+cat /sys/class/hwmon/hwmon*/name /sys/class/hwmon/hwmon*/in1_input
+```
+
+**ADCIN2 tracks the board's temperature.** Over a 16-minute run (3 min idle, 7 min
+with one core busy, 6 min idle) it read 239 idle, fell to 235 by the end of the
+load as the die went from 73.5 to 78.5 °C, and was back at 237 after cooling. A
+reading that falls as the board warms is what an NTC thermistor to a pull-up
+gives. ch6, ch7 and VBAT stayed flat. It was 257 on 2026-11-08, soon after a
+boot. Without the thermistor's part number and pull-up (or a reading at a known
+temperature) there is no curve to turn it into °C. So it gets no thermal zone,
+and the raw value is in `in_voltage2_input`.
+
+**ADCIN7 is wired on purpose.** The datasheet says to ground an unused ADCIN7, and
+the codec was powered down (`CODEC_MODE` PDZ = 0, both predriver registers 0)
+when it read 1.37 V. The value held through the load, through the rear USB 5 V
+switch (TWL GPIO 7) going off for 30 s, and through the contact terminal's 12 V
+(GPIO 104) going off for 30 s. With nothing on either output, though, their
+capacitors hold the charge, so a switched rail cannot be ruled out. A divided
+supply would fit, but which one is not known.
+
+**VBUS does not show the rear USB 5 V.** The readings scatter by ±10 %. The
+PHY's own comparator (`twl4030-usb/vbus`) reports VBUS off. Switching the TPS2553
+off and turning on the PHY's VBUS discharge (`OTG_CTRL` DISCHRGVBUS) for 10 s did
+not change it. Either the TPS65950's VBUS ball is not on the switched 5 V, or
+the reading means nothing while the PHY is idle. It is not put on hwmon.
+
 ## Updates from the web UI
 
 `updated` writes the bundle's `openhc-hc250-kernel.img` to `openhc.img` on the
 OHCBOOT partition, beside the old one and renamed over it, after the same uImage
-check the flasher makes. The download lands on `/data`, so on the SD. A new image
-that fails three boots falls back to stock, as after any install.
+check the flasher makes. The download lands on `/data`, so on the SD. The image
+it replaces stays as `openhc.prev` (`ohc-sd-install install` keeps one the same
+way); the partition holds two with room to spare.
+
+A new image gets two tries. U-Boot's third try boots `openhc.prev`, passing
+`ohc.image=openhc.prev`; if that one comes up, `S95ohcboot` renames the failed
+image to `openhc.bad` and makes `openhc.prev` the `openhc.img` again. If the
+third try fails too, the box boots stock. The third-try step is part of
+`bootohc`, so a box installed before it needs `ohc-boot-env.sh install` run
+again on stock to get it; until then it goes straight to stock after three
+failed boots, as before.
 
 ## Kernel patches
 
@@ -516,5 +586,4 @@ gives up (above).
 
 ## Next
 
-1. What the MADC inputs measure.
-2. The SGX530 and an on-screen UI.
+1. The SGX530 and an on-screen UI.
