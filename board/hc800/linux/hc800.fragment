@@ -74,6 +74,9 @@ CONFIG_RD_GZIP=y
 # packed by hc800-acpi, prepended by post-image.sh): the IO microcontroller as a
 # serdev child of ttyS3. This is what makes the kernel read them.
 CONFIG_ACPI_TABLE_UPGRADE=y
+# device_reset(): the IO microcontroller's _RST in that table pulses its reset
+# line (ICH GPIO 33), which an ACPI reset-gpios can't name.
+CONFIG_RESET_CONTROLLER=y
 
 # ── storage: ICH7 AHCI ────────────────────────────────────────────────────
 # ata1 is the internal 8 GB SanDisk SSD; ata2 is the rear eSATA jack, same
@@ -183,10 +186,10 @@ CONFIG_SND_HDA_PATCH_LOADER=y
 
 # ── ICH7 platform glue: LPC → GPIO, SMBus, watchdog ───────────────────────
 # lpc_ich is the MFD that spawns gpio_ich; without it there is no GPIO chip and
-# no way to touch zigbee_reset / io_reset / wlan_disable / lan_disable / the
+# no way to touch zigbee_reset / wlan_disable / lan_disable / the
 # board-revision straps. GPIO_CDEV is the chardev ABI libgpiod uses. The line
 # names come from the board device tree (front panel, below), so gpiofind
-# resolves zigbee_reset, io_reset and the rest by name.
+# resolves zigbee_reset and the rest by name.
 CONFIG_MFD_CORE=y
 CONFIG_LPC_ICH=y
 CONFIG_GPIOLIB=y

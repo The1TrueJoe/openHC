@@ -52,7 +52,8 @@ properties:
     description:
       The microcontroller's reset. With firmware-name, needed to replace
       firmware that has no reset command of its own (Control4's); openHC's
-      resets itself into the bootloader on request.
+      resets itself into the bootloader on request. On ACPI, a _RST method on
+      the device does the same job.
 
   '#address-cells':
     const: 1

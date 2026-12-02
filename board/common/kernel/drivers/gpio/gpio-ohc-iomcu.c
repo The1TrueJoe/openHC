@@ -25,6 +25,7 @@
 
 #define pr_fmt(fmt) "ohc-iomcu: " fmt
 
+#include <linux/acpi.h>
 #include <linux/cdev.h>
 #include <linux/completion.h>
 #include <linux/crc32.h>
@@ -41,6 +42,7 @@
 #include <linux/mutex.h>
 #include <linux/printk.h>
 #include <linux/property.h>
+#include <linux/reset.h>
 #include <linux/serdev.h>
 #include <linux/slab.h>
 #include <linux/string.h>
@@ -287,11 +289,13 @@ struct ohc_iomcu {
 	 * The loader. part comes from the compatible, fw_name from
 	 * firmware-name; without fw_name nothing is ever written to the part.
 	 * in_boot: the bootloader answered and nothing started. updating: a
-	 * write is in progress and every request is refused.
+	 * write is in progress and every request is refused. can_reset:
+	 * reset-gpios, or an ACPI _RST that pulses the line itself.
 	 */
 	u32 part;
 	const char *fw_name;
 	struct gpio_desc *reset;
+	bool can_reset;
 	bool in_boot;
 	bool updating;
 	bool fw_cancel;
@@ -1628,10 +1632,27 @@ static bool ohc_raw_seen(struct ohc_iomcu *mcu, const u8 *needle, int n)
 
 static void ohc_pulse_reset(struct ohc_iomcu *mcu)
 {
-	gpiod_set_value_cansleep(mcu->reset, 1);
-	msleep(20);
-	gpiod_set_value_cansleep(mcu->reset, 0);
+	if (mcu->reset) {
+		gpiod_set_value_cansleep(mcu->reset, 1);
+		msleep(20);
+		gpiod_set_value_cansleep(mcu->reset, 0);
+	} else if (device_reset(mcu->dev)) {
+		dev_warn(mcu->dev, "_RST failed\n");
+	}
 	msleep(200);
+}
+
+/* A firmware node that resets the part itself (ACPI _RST), for a line ACPI can't name. */
+static bool ohc_has_rst(struct device *dev)
+{
+#ifdef CONFIG_ACPI
+	acpi_handle handle = ACPI_HANDLE(dev);
+
+	return IS_ENABLED(CONFIG_RESET_CONTROLLER) && handle &&
+	       acpi_has_method(handle, "_RST");
+#else
+	return false;
+#endif
 }
 
 static const u8 ohc_boot_ack[] = { 0x00, OHC_BL_ACK };	/* TI bootloader ACK */
@@ -1716,7 +1737,7 @@ static bool ohc_run_app(struct ohc_iomcu *mcu)
  * first bytes it hears, and a frame before the knock leaves it deaf. A running
  * application answers the same knock with AUTO_BAUD_RESP, so one knock tells
  * the two apart and a part already up (a warm reboot) is left alone. A part
- * that answers nothing gets one pulse of reset-gpios and a second knock: an HC-250
+ * that answers nothing gets one reset pulse and a second knock: an HC-250
  * kexec'd from stock finds the app mute (stock ran it at 460800).
  * It is also why a reset is recovered by rebinding, never in place: iod's MCU
  * reset unbinds, pulses, and binds again, so this runs first.
@@ -1728,7 +1749,7 @@ static void ohc_bringup(struct ohc_iomcu *mcu)
 	ohc_raw_begin(mcu);
 	WRITE_ONCE(mcu->in_boot, false);
 	answered = ohc_raw_xfer(mcu, ohc_knock, sizeof(ohc_knock), NULL, 0, 400);
-	if (!answered && mcu->reset) {
+	if (!answered && mcu->can_reset) {
 		ohc_pulse_reset(mcu);
 		answered = ohc_raw_xfer(mcu, ohc_knock, sizeof(ohc_knock), NULL, 0, 400);
 		if (answered)
@@ -2153,7 +2174,7 @@ static int ohc_enter_boot(struct ohc_iomcu *mcu)
 	if (READ_ONCE(mcu->online) && ohc_ours(mcu)) {
 		ohc_write_frame(mcu, OHC_OP_RESET, ++mcu->seq, NULL, 0);
 		msleep(200);
-	} else if (mcu->reset) {
+	} else if (mcu->can_reset) {
 		ohc_pulse_reset(mcu);
 	} else if (READ_ONCE(mcu->online)) {
 		return -EOPNOTSUPP;	/* stock, and no way to reset it */
@@ -2257,8 +2278,9 @@ static void ohc_fw_work(struct work_struct *work)
 	}
 	if (READ_ONCE(mcu->online) && !strcmp(mcu->fw_version, img.version))
 		goto out;
-	if (READ_ONCE(mcu->online) && !ohc_ours(mcu) && !mcu->reset) {
-		dev_warn(mcu->dev, "runs %s; replacing it needs reset-gpios\n", mcu->fw_version);
+	if (READ_ONCE(mcu->online) && !ohc_ours(mcu) && !mcu->can_reset) {
+		dev_warn(mcu->dev, "runs %s; replacing it needs reset-gpios or _RST\n",
+			 mcu->fw_version);
 		goto out;
 	}
 	dev_info(mcu->dev, "writing %s (%u bytes) over %s\n", img.version, img.size,
@@ -2791,8 +2813,9 @@ static int ohc_iomcu_probe(struct serdev_device *serdev)
 
 	/*
 	 * The part, from the compatible: what an image must be built for.
-	 * firmware-name opts the board in to the loader; reset-gpios lets it
-	 * replace firmware that has no reset opcode of its own (stock's).
+	 * firmware-name opts the board in to the loader; reset-gpios (or ACPI
+	 * _RST) lets it replace firmware that has no reset opcode of its own
+	 * (stock's).
 	 */
 	mcu->part = (uintptr_t)device_get_match_data(dev);
 	device_property_read_string(dev, "firmware-name", &mcu->fw_name);
@@ -2810,6 +2833,7 @@ static int ohc_iomcu_probe(struct serdev_device *serdev)
 		dev_warn(dev, "cannot take reset-gpios: %d\n", ret);
 		mcu->reset = NULL;
 	}
+	mcu->can_reset = mcu->reset || ohc_has_rst(dev);
 
 	/* Before open: bytes can arrive the moment the port is up. */
 	serdev_device_set_drvdata(serdev, mcu);

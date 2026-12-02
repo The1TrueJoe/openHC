@@ -199,7 +199,8 @@ Until it is:
   send is an error message; a wedged MCU is every other piece of IO down.
 * `mcu.reset` (`<base>/cmd/mcu/reset`, or `POST /api/io/mcu/reset`) unbinds
   the IO driver, pulses the DT's `io_reset` line (or leaves that to the driver
-  where it owns the line as `reset-gpios`), and binds it again, so the driver
+  where it owns the line as `reset-gpios`, or where no line is named and the
+  driver calls ACPI `_RST`, as on the HC-800), and binds it again, so the driver
   starts the application from the bootloader and re-identifies the part. That is the recovery, and it
   is why the reset line is worth wiring into the daemon rather than leaving to
   a power cycle.
