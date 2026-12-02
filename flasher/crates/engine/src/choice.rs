@@ -1,5 +1,5 @@
 //! What goes on the box: plain openHC, openHC as a Control4 controller again,
-//! or on the EA series Home Assistant or Music Assistant: openhc-debian's image
+//! or on the EA series and the HC-800 Home Assistant or Music Assistant: openhc-debian's image
 //! (openHC with a Debian root) and then c4-ea-homeassistant's add-on, over SSH.
 //! The front ends offer the ones that fit the board and download what they
 //! need themselves, so the user never picks a file.
@@ -12,7 +12,7 @@ use ohc_flash_transport as tp;
 
 use crate::{updates, Event, Progress};
 
-/// openHC with a Debian root, for the EA series.
+/// openHC with a Debian root, for the EA series and the HC-800.
 pub const DEBIAN_REPO: &str = "The1TrueJoe/openhc-debian";
 /// The Home Assistant and Music Assistant add-on for it.
 pub const HA_REPO: &str = "The1TrueJoe/c4-ea-homeassistant";
@@ -74,11 +74,14 @@ impl Install {
         }
     }
 
-    /// Whether the board can run it. openhc-debian exists for the EA boards only.
+    /// Whether the board can run it: openhc-debian's boards. The CA-1 (one
+    /// armv7 core, 1 GB) cannot run Home Assistant.
     pub fn fits(self, board: &Board) -> bool {
         match self {
             Install::Openhc | Install::Control4 => true,
-            Install::HomeAssistant | Install::MusicAssistant => board.family == Family::Ea,
+            Install::HomeAssistant | Install::MusicAssistant => {
+                matches!(board.family, Family::Ea | Family::Hc)
+            }
         }
     }
 
@@ -183,10 +186,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_assistants_are_ea_only() {
+    fn the_assistants_are_on_the_ea_series_and_the_hc800() {
         let b = |n| ohc_flash_core::board::by_name(n).unwrap();
         assert!(Install::HomeAssistant.fits(b("ea1-v2-poe")) && Install::MusicAssistant.fits(b("ea5-v1")));
-        assert!(!Install::HomeAssistant.fits(b("hc800")) && !Install::MusicAssistant.fits(b("ca1")));
+        assert!(Install::HomeAssistant.fits(b("hc800")) && Install::MusicAssistant.fits(b("hc800")));
+        assert!(!Install::HomeAssistant.fits(b("ca1")) && !Install::MusicAssistant.fits(b("ca1")));
         assert!(Install::ALL.iter().all(|i| i.fits(b("ea3-v1"))));
         assert!(Install::ALL.iter().all(|i| Install::parse(i.name()) == Some(*i)));
     }
