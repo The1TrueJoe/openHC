@@ -248,6 +248,15 @@
 #include "twl4030.dtsi"
 #include "twl4030_omap3.dtsi"
 
+/* No battery: nothing on HDQ (bq27000 probes on noise) and no charger. */
+&hdqw1w {
+	status = "disabled";
+};
+
+&charger {
+	status = "disabled";
+};
+
 /* THS8200 @21 (configured from userspace, S47video) and ADV7513 @39. */
 &i2c2 {
 	clock-frequency = <400000>;
