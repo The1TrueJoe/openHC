@@ -85,9 +85,19 @@ radio type and stock-archive path, the restore button's hold time and LED,
 `OHC_AUDIO_RATE` and `OHC_AUDIO_HELPERS`. On the EA these are in
 `board/ea/common/board.env`; its RAM reclaim is in the kernel command line.
 
-The HC-800's file still carries some hardware lines that nothing here has moved
-yet: the ICH GPIO offsets (`OHC_GPIO_*`, which iod reads for the IO-MCU reset),
-the boot partitions and the video registers.
+Board files may add their own software settings: where `/data` lives
+(`OHC_DATA_*`), which ATA ports storaged may share (`OHC_STORAGE_ATA`), USB
+ports USB/IP never offers (`OHC_USBIP_RESERVED`) and the video register set
+(`OHC_VIDEO_REGS`). Other lines come from the kernel:
+
+- **IO-MCU reset:** iod's `mcu.reset` takes the GPIO line the tree names
+  `io_reset`. Where the io-mcu node owns it as `reset-gpios`, iod only rebinds
+  and the driver pulses it.
+- **HC-800 buses and cards:** S47video and `ohc-adv7513-audio` find the SMBus
+  by its adapter name (`SMBus I801 adapter at …`); S46audio addresses the HDA
+  card by its id, `Intel`.
+- **CA-1:** S99banner reads the line named `zwave_module`.
+- **IO Extender:** S12fpga loads the FPGA through the DT node's driver.
 
 A board.env that still sets one of the moved variables (`OHC_MODEL`,
 `OHC_DSA_PORTS`, `OHC_SERIALS`, `OHC_AUDIO_OUTPUTS`, ...) is ignored for it.

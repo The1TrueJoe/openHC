@@ -20,22 +20,28 @@ use gpiocdev::{line::Value, Request};
 // mistake in the Linux path shows up only in CI. That is the cost of keeping a
 // fast host check; it is worth knowing rather than being surprised by.
 
-#[cfg(target_os = "linux")]
-/// Find a chip by its driver LABEL rather than its number.
-///
-/// board.env names `gpio_ich` because the number is not stable — it depends on
-/// probe order, and the vendor's own notes record the base moving between
-/// kernels. The label does not move.
-pub fn find_chip(label: &str) -> io::Result<PathBuf> {
-    let chips = gpiocdev::chip::chips().map_err(|e| io::Error::other(e.to_string()))?;
-    for path in chips {
-        let Ok(chip) = gpiocdev::Chip::from_path(&path) else { continue };
-        if chip.info().map(|i| i.label == label).unwrap_or(false) {
-            return Ok(path);
-        }
-    }
-    Err(io::Error::new(io::ErrorKind::NotFound, format!("no gpiochip labelled {label}")))
+/// A line found by the name the device tree gives it.
+pub struct Named {
+    pub chip: PathBuf,
+    pub offset: u32,
+    /// Held by a kernel driver (an io-mcu node's `reset-gpios`), not by iod.
+    pub kernel_owned: bool,
 }
+
+#[cfg(target_os = "linux")]
+/// Find a line by name (`io_reset`), whichever chip and offset it is on.
+pub fn find_line(name: &str) -> io::Result<Named> {
+    let l = gpiocdev::find_named_line(name)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no GPIO line named {name}")))?;
+    Ok(Named {
+        chip: l.chip,
+        offset: l.info.offset,
+        kernel_owned: l.info.used && l.info.consumer != CONSUMER,
+    })
+}
+
+#[cfg(target_os = "linux")]
+const CONSUMER: &str = "iod";
 
 #[cfg(target_os = "linux")]
 /// One output line, claimed and held.
@@ -55,7 +61,7 @@ impl Line {
     pub fn request_output(chip: &std::path::Path, offset: u32, initial: bool) -> io::Result<Line> {
         let req = Request::builder()
             .on_chip(chip)
-            .with_consumer("iod")
+            .with_consumer(CONSUMER)
             .with_line(offset)
             .as_output(level(initial))
             .request()
@@ -82,7 +88,7 @@ fn level(high: bool) -> Value {
 // The daemon only ever runs on Linux. These exist so the host build stays
 // useful, and they fail loudly rather than pretending to drive a pin.
 #[cfg(not(target_os = "linux"))]
-pub fn find_chip(_label: &str) -> io::Result<PathBuf> {
+pub fn find_line(_name: &str) -> io::Result<Named> {
     Err(io::Error::other("GPIO is only available on Linux"))
 }
 

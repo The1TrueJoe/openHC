@@ -3,7 +3,6 @@
 # kernel, and reports the board state that is most likely to be wrong on a first
 # boot — the two radio UARTs, the Z-Wave presence strap and the Wi-Fi module.
 [ "$1" = start ] || exit 0
-[ -r /opt/ohc/board.env ] && . /opt/ohc/board.env
 
 echo ""
 echo "  openHC Control4 CA-1 (i.MX6SL \"emmet\") — kernel-up bring-up rootfs"
@@ -22,21 +21,19 @@ done
 # libgpiod v1 and v2 disagree here: v1 needs `gpiofind NAME` to turn a line name
 # into a "chip offset" pair for gpioget; v2 dropped gpiofind and lets gpioget
 # take the name directly, printing "name=active" instead of a bare 0/1.
-if [ -n "$OHC_ZWAVE_PRESENT_GPIO" ]; then
-    if command -v gpiofind >/dev/null 2>&1; then
-        val=$(gpioget $(gpiofind "$OHC_ZWAVE_PRESENT_GPIO") 2>/dev/null)
-    elif command -v gpioget >/dev/null 2>&1; then
-        val=$(gpioget "$OHC_ZWAVE_PRESENT_GPIO" 2>/dev/null)
-    else
-        val=
-    fi
-    case "$val" in
-      *=active|1)   echo "  z-wave module: present" ;;
-      *=inactive|0) echo "  z-wave module: absent" ;;
-      "")           : ;;
-      *)            echo "  z-wave module: unreadable ($val)" ;;
-    esac
+if command -v gpiofind >/dev/null 2>&1; then
+    val=$(gpioget $(gpiofind zwave_module) 2>/dev/null)
+elif command -v gpioget >/dev/null 2>&1; then
+    val=$(gpioget zwave_module 2>/dev/null)
+else
+    val=
 fi
+case "$val" in
+  *=active|1)   echo "  z-wave module: present" ;;
+  *=inactive|0) echo "  z-wave module: absent" ;;
+  "")           : ;;
+  *)            echo "  z-wave module: unreadable ($val)" ;;
+esac
 
 grep -q 8723 /proc/modules 2>/dev/null && echo "  wifi: rtl8723bs loaded"
 echo ""

@@ -225,9 +225,8 @@ block is not a PCI function but a cell `lpc_ich` spawns off the LPC bridge, so
 the tree puts the `gpio_ich` node under the bridge's PCI node (00:1f.0) and one
 kernel patch gives the cell the compatible (`intel,ich-gpio`) that makes
 mfd-core hand it that node. The same tree carries the front-panel LEDs and the
-ID button, which were a C board file. `OHC_GPIO_*` is still in `board.env`
-because `iod` reads `OHC_GPIO_IO_RESET` from it; moving `iod` to a by-name
-lookup lets that table go the way `OHC_RELAY_GPIOS` did.
+ID button, which were a C board file. `iod` finds the MCU's reset line by its
+name, `io_reset`, so `board.env` has no GPIO table.
 
 ### Why not the vendor's `/dev/gpio/dsp_reset`
 

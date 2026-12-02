@@ -2,7 +2,7 @@
 # ohc-adv7513-audio — keep the HC-800's HDMI encoder set up for audio.
 #
 # HDMI PICTURE needs no driver here (the ADV7513 runs in a strapped default mode
-# off the DS90CF386 deserialiser; see board.env "video output"). HDMI AUDIO does:
+# off the DS90CF386 deserialiser; see the HC-800 page, "Video"). HDMI AUDIO does:
 # the encoder must take its audio from S/PDIF — the codec's 0x11 "Digital Out at
 # Int HDMI" — and carry an N value matching the sample rate. It was found
 # already set that way (0x0A=0x10, 0x0B=0x80, N=0x001880=6272 for 44.1 kHz), but
@@ -11,9 +11,10 @@
 # happen only when a value differs, so a steady state is pure reads.
 #
 # Run and supervised by audiod (board.env OHC_AUDIO_HELPERS).
-[ -r /opt/ohc/board.env ] && . /opt/ohc/board.env
-BUS="${OHC_VIDEO_I2C_BUS:-6}"
-ADV=0x39                      # main map (the 8-bit 0x72 in board.env)
+# The ICH SMBus (i801), by adapter name: i915's gmbus buses register first.
+BUS=$(grep -l '^SMBus I801' /sys/bus/i2c/devices/i2c-*/name 2>/dev/null | sed -n '1s|.*/i2c-\([0-9]*\)/name|\1|p')
+ADV=0x39                      # main map (8-bit 0x72)
+[ -n "$BUS" ] || { echo "no i801 SMBus"; exit 1; }
 command -v i2cget >/dev/null || { echo "i2c-tools missing"; exit 1; }
 
 want() {  # want REG VALUE [MASK] — set REG so (REG & MASK) == VALUE

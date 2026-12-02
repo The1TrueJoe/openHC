@@ -316,6 +316,16 @@ gives `gpio_ich` a node under the LPC bridge (00:1f.0); one small kernel patch
 (`patches/linux/0002`) gives `lpc_ich`'s GPIO cell the compatible that hands it
 that node. The sysfs numbers are an artefact of a dynamic base.
 
+**`GPIO_USE_SEL` reads `0x1f40f7cd`** at boot: pins 0, 2, 3, 6–10, 12–15, 22 and
+24–28 are muxed as GPIO by the BIOS, so mainline `gpio-ich` takes every named
+line with no patch. The vendor kernel forced pins 4 and 5 into GPIO mode itself;
+mainline refuses lines the BIOS left un-muxed and answers `ENODEV` for them
+(1, 11, 16–21, 23, 29–31). `ngpio = 50` is the chip, not the board.
+
+**Offset 3 is unidentified.** It is muxed as GPIO, held by a driver on the
+vendor OS (EBUSY), free on openHC, an input reading 1, and absent from the vendor
+kernel's `gpio_led` and `gpio_keys_button` arrays.
+
 ### How the tree attaches (alongside ACPI)
 
 The HC-800 boots with ACPI, and keeps it: `arch/x86/kernel/devicetree.c` takes
@@ -350,8 +360,8 @@ and button and could not name lines.
 
 Six LED channels on four physical LEDs, all active-high, read out of the vendor
 kernel's own `gpio_led` array and confirmed against an EBUSY probe of every line
-and the ICH's `GPIO_USE_SEL` register (`board.env` has the detail). The same
-tree describes them as `gpio-leds`:
+and the ICH's `GPIO_USE_SEL` register. The same tree describes them as
+`gpio-leds`:
 
 | LED | Offset | Trigger |
 |---|---|---|
@@ -395,9 +405,12 @@ firmware file is shipped by Buildroot's `linux-firmware` package, verified in th
 2024.02.9 file list. No vendored blob and no post-build lift needed, unlike the
 CA-1.
 
-Note RTL8192SU is *not* covered by mainline's `rtl8xxxu`; staging `r8712u` is the
-only driver. If it has been removed by 7.1.8, Wi-Fi is the thing that breaks, and
-wired reachability is unaffected.
+The module is marked **RTL8191SU** (the USB descriptor says "RTL8191S WLAN
+Adapter"), on internal port 1-7; under the vendor's 3.16 it was `wlan0`
+(`r8712u` sets `wireless_handlers` and registers no wiphy, so it was wext-only,
+station-only). Mainline's `rtl8xxxu` does not cover it, and staging `r8712u` has
+since been **deleted**, so on openHC there is no `wlan0`. `board.env` leaves
+`OHC_WIFI_IFACE` empty, which the AP fallback and netmon read as "no radio".
 
 `wlan_disable` and `lan_disable` GPIOs can hard-disable either radio or NIC.
 
@@ -516,6 +529,11 @@ card0-VGA-1    disconnected
 negotiating anything — the timings come from the **BIOS VBT**, and the LVDS port
 is wired to the THS8200/ADV7513 pair. Mainline i915 parses the same VBT, so a
 modern kernel should light this pipe identically with no board code at all.
+
+The LVDS goes to a **DS90CF386MTD**, which deserialises it to parallel RGB, and
+that RGB feeds both the THS8200 and the ADV7513. That is why HDMI picture works
+with nothing configuring the ADV7513: it runs in its strapped default mode. CEC,
+EDID, InfoFrames and HDMI audio still need it over I2C.
 
 ### The split that matters for a port
 
@@ -674,8 +692,16 @@ but DirectFB's presence is the positive evidence, not Mesa's absence.)
   runs `/sbin/watchdog -t 10 /dev/watchdog`.
 - **RTC:** `rtc_cmos`, a normal PC CMOS RTC. Every other board in this tree needed
   an I²C RTC hunt; this one does not.
-- **Thermal:** four ACPI cooling devices. No `hwmon` devices registered, the
-  Atom's `coretemp` is simply not built in.
+- **Thermal and the fan:** four ACPI cooling devices, and a fan the Winbond
+  W83627UHG already regulates. The CPU temperature is `temp2` (CPUTIN) on hwmon
+  `w83627uhg`, 46 °C idle and 53 °C under a 4-thread load; `coretemp` reads about
+  40 °C low (no TjMax), so it is useful only as a relative signal. The BIOS leaves
+  `pwm2` in Smart Fan IV (`pwm2_enable = 4`) holding CPUTIN at 75 °C ± 1 °C, max
+  output 200/255; all of it is writable. `pwm1` drives nothing (fan1 reads
+  0 rpm), and `temp1_max` reads −67 °C, an uninitialised limit.
+- **CV1842APAG:** on neither bus (`lspci` and an `i2c-6` scan account for
+  everything else), so analog, glue or power, likely in the video path.
+  Identifying it needs the silkscreen or tracing.
 - **`flash-bios` in `/etc/init.d`** — the BIOS is field-flashable from Linux on
   this board. Not touched, not needed, and worth remembering as a way to brick a
   unit.
