@@ -16,7 +16,7 @@ The flasher asks what the controller should run and downloads it for you:
 | **openHC** | A web page for the box, its IO and radios on MQTT for your own home automation, and AirPlay 2 (plus Spotify Connect and more) on every audio output | all |
 | **Control4 controller** | Back in your current Control4 project as a device: its IO, audio and an on-screen navigator, through a Composer driver ([openhc-control4](https://github.com/The1TrueJoe/openhc-control4)) | all |
 | **Home Assistant** | Home Assistant and Music Assistant on the box, with its IO, Zigbee, Bluetooth and outputs already in them: openHC with a Debian root ([openhc-debian](https://github.com/The1TrueJoe/openhc-debian)) plus the [c4-ea-homeassistant](https://github.com/The1TrueJoe/c4-ea-homeassistant) add-on | EA series |
-| **Music Assistant only** | Music Assistant on the box, playing to its outputs | EA series |
+| **Music Assistant only** | Music Assistant on the box, playing to its outputs | EA series, HC-800 |
 
 ## Supported controllers
 

@@ -61,7 +61,7 @@ fn help() {
            install [HOST] [--with W] [--zigbee Z] [--images <dir|zip>] [--dry-run] [--yes] [--method M]\n\
                                     install openHC. --with picks what goes on the box:\n\
                                     openhc (default), control4 (a Control4 controller\n\
-                                    again), home-assistant or music-assistant (EA only:\n\
+                                    again), home-assistant or music-assistant (EA, HC-800:\n\
                                     openhc-debian, then the add-on over SSH).\n\
                                     The image is downloaded unless --images names one.\n\
                                     --zigbee control4 (EA, with control4) makes the radio\n\
