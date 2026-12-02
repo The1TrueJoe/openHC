@@ -14,6 +14,10 @@
 #   none    openHC leaves the radio alone (S91 too); this script does nothing
 # The bridge needs EZSP 8 or newer (EmberZNet 6.7+). Control4's 4.7.2 (EZSP 4,
 # the Control4 Zigbee mode) is left alone, so whatever drives that has the port.
+#
+# OHC_ZIGBEE_REPLACE_NETWORK=1 (/data/ohc/zigbee.env): the radio still holds a
+# network the bridge did not form (a Control4 mesh, say), which it otherwise
+# refuses to touch. Set, the bridge erases that network and forms its own.
 [ -r /opt/ohc/board.env ] && . /opt/ohc/board.env
 [ -r /data/ohc/zigbee.env ] && . /data/ohc/zigbee.env
 BIN=/opt/ohc/bin/zigbee-bridge
@@ -57,6 +61,10 @@ base_topic = "$base/zigbee"
 [data]
 dir = "$DATA"
 CONF
+    if [ "${OHC_ZIGBEE_REPLACE_NETWORK:-0}" = 1 ]; then
+        printf '\n[network]\nreplace_other = true\n' >> "$CONF"
+        echo "OHC_ZIGBEE_REPLACE_NETWORK=1: a network the bridge did not form is replaced"
+    fi
     # A plain restart loop, 10 s apart, no backoff.
     while [ -f "$PID" ]; do
         "$BIN" --config "$CONF"
