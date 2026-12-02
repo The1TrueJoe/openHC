@@ -242,6 +242,8 @@ void hal_gpio_out(uint8_t port, uint8_t pin, bool level)
     GPIO_DATA(port, bit) = level ? bit : 0;
     GPIO_DIR(port) |= bit;
     GPIO_DEN(port) |= bit;
+    /* again: a write to a pin still an input is dropped (LM3S1162, measured) */
+    GPIO_DATA(port, bit) = level ? bit : 0;
 }
 
 void hal_gpio_set(uint8_t port, uint8_t pin, bool level)
