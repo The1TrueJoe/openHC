@@ -2,7 +2,8 @@
 # HC-250 Wi-Fi radio: the BCM4319 on MMC2, brought up as stock's wifipower.sh
 # does. Firmware first (Broadcom's, kept from the unit's own stock by the SD
 # install, never shipped), then the card in: wifi_carddetect is looped back to
-# MMC2's card detect, low = present. S41wifi-ap takes wlan0 from there.
+# MMC2's card detect, low = present. S41wifi-ap takes wlan0 from there
+# (station only: this firmware has no AP mode).
 [ -r /opt/ohc/board.env ] && . /opt/ohc/board.env
 WIFI="${OHC_WIFI_IFACE:-wlan0}"
 DATA=/dev/mmcblk0p4
@@ -13,11 +14,18 @@ PID=/run/wifi-carddetect.pid
 
 firmware() {
     [ -e "$FW.bin" ] && return 0
-    mkdir -p "$MNT" "${FW%/*}"
-    mount -t ext4 -o ro "$DATA" "$MNT" 2>/dev/null || return 1
-    [ -r "$MNT/$KEPT/rtecdc.bin" ] && [ -r "$MNT/$KEPT/wl-nvram.txt" ] &&
-        cp "$MNT/$KEPT/rtecdc.bin" "$FW.bin" && cp "$MNT/$KEPT/wl-nvram.txt" "$FW.txt"
-    umount "$MNT"
+    mkdir -p "${FW%/*}"
+    # S08ohcdata has it read-write as /data; a read-only mount would be EBUSY.
+    root=$(awk -v d="$DATA" '$1 == d {print $2; exit}' /proc/mounts)
+    own=
+    if [ -z "$root" ]; then
+        mkdir -p "$MNT"
+        mount -t ext4 -o ro "$DATA" "$MNT" 2>/dev/null || return 1
+        root=$MNT own=1
+    fi
+    [ -r "$root/$KEPT/rtecdc.bin" ] && [ -r "$root/$KEPT/wl-nvram.txt" ] &&
+        cp "$root/$KEPT/rtecdc.bin" "$FW.bin" && cp "$root/$KEPT/wl-nvram.txt" "$FW.txt"
+    [ -n "$own" ] && umount "$MNT"
     [ -e "$FW.bin" ]
 }
 

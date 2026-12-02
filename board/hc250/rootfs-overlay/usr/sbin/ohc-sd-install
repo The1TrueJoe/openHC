@@ -10,7 +10,7 @@
 #           boots stock. "stock" sets it to 3, so every boot goes to stock until
 #           ohc-boot-env.sh uninstall (on stock) or the next install.
 #   arm     EEPROM byte 6 back to 0 (after a fallback to stock, or `stock`).
-#   stock-io  keep stock's IO firmware tree (a tar on stdin, from ohc-boot-env.sh
+#   stock-io  keep stock's IO, Zigbee and Wi-Fi firmware (a tar on stdin, from ohc-boot-env.sh
 #           stock-io) on p4 under stock-io/, where `restore stock` finds it.
 #
 # openHC never writes the NAND (U-Boot's env included): mainline's BCH4 OOB layout

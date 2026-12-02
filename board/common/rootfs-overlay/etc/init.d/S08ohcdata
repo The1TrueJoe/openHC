@@ -37,7 +37,11 @@ start() {
     fi
     sub="$DEVMNT/${OHC_DATA_SUBDIR:-openhc}"
     mkdir -p "$sub/ohc"
-    mount --bind "$sub" /data && echo "data: /data on $OHC_DATA_DEV:/${OHC_DATA_SUBDIR:-openhc}"
+    mount --bind "$sub" /data && echo "data: /data on $OHC_DATA_DEV:/${OHC_DATA_SUBDIR:-openhc}" || return 0
+    # The SSH host keys too, or a RAM root makes new ones every boot
+    # (dropbear -R writes them on first use; S50dropbear keeps the link).
+    mkdir -p -m 700 /data/ohc/dropbear
+    rm -rf /etc/dropbear && ln -s /data/ohc/dropbear /etc/dropbear
 }
 stop() {
     sync

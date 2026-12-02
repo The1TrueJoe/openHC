@@ -188,6 +188,10 @@ fn main() {
         update: std::env::var("OHC_ZIGBEE_NCP_UPDATE").map(|v| v.trim() != "0").unwrap_or(true),
         btl_baud: env_u32("OHC_ZIGBEE_BTL_BAUD").unwrap_or(115200),
         app_bauds,
+        stock: std::env::var("OHC_ZIGBEE_STOCK_ARCHIVE").ok().filter(|s| !s.is_empty()).map(|a| {
+            let m = std::env::var("OHC_ZIGBEE_STOCK_MEMBER").ok().filter(|s| !s.is_empty());
+            (a, m.unwrap_or_else(|| stock::DEFAULT_MEMBER.to_string()))
+        }),
     };
 
     let fd = match open_serial(&dev, baud) {

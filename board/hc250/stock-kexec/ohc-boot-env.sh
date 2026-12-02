@@ -12,10 +12,11 @@
 #          (bootnand) at 3 or when the SD has no image; EEPROM byte 7 = 'R' runs
 #          the factory restore (openHC's `restore stock`).
 # uninstall bootmode=nand and stock's restoresystem back; the ohc variables go.
-# stock-io  a tar of this stock's IO firmware (/control4/firmware/io) and its
+# stock-io  a tar of this stock's IO firmware (/control4/firmware/io), its
+#           Zigbee NCP image (/control4/firmware/pro/em357-uart-*.ebl) and its
 #           Wi-Fi firmware (/etc/hotplug/firmware) on stdout, for openHC's
 #           `ohc-sd-install stock-io` to keep on the SD: `restore stock` writes
-#           the IO image back, S38wifi-radio loads the radio (openHC cannot read
+#           the IO and NCP images back, S38wifi-radio loads the radio (openHC cannot read
 #           the stock rootfs on the NAND).
 set -e
 
@@ -76,7 +77,9 @@ case "$1" in
         for f in rtecdc.bin wl-nvram.txt; do
             [ -r /etc/hotplug/firmware/$f ] && wifi="$wifi etc/hotplug/firmware/$f"
         done
-        tar -C / -chf - control4/firmware/io $wifi
+        # The EM357's own image, which openHC's zigbee --restore-stock puts back.
+        ncp=$(cd / && ls control4/firmware/pro/em357-uart-*.ebl 2>/dev/null)
+        tar -C / -chf - control4/firmware/io $wifi $ncp
         ;;
     status)
         echo "bootmode=$(getenv bootmode)"

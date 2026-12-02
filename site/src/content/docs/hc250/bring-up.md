@@ -105,7 +105,7 @@ stock. No serial, no stick, nothing written.
 | Interior SD | `mmcblk0`, 8 GB: stock's `Internal_896M` and `Apps` partitions |
 | NAND | all 13 partitions, read-only |
 | IO-MCU | Control4 03.26.15: relay 1, contact 1, IR out 1–4, blaster, receiver, 2 MCU serial ports |
-| Zigbee (EM357) | answers on `ttyS1`, see below |
+| Zigbee (EM357) | answers on `ttyS1`, see below and [Zigbee](#zigbee-2026-12-01) |
 | TPS65950 | RTC, GPIO, USB PHY, MADC (`iio:device0`, 16 channels) |
 | I2C 2 | THS8200 at `0x21`, ADV7513 at `0x39` (maps at `0x38`/`0x3c`/`0x3f`), unknown at `0x4e` |
 | LEDs, watchdogs | all six LEDs, both watchdogs |
@@ -352,6 +352,14 @@ v2, `bsscfgidx` came from the payload's first byte and the payload started two
 bytes late. For a v1 event (version field 1) the diff takes the payload right
 after `ifname` and uses interface 0, the firmware's only one.
 
+**No AP mode.** brcmfmac lists AP among the interface modes, but the firmware
+refuses it: `brcmf_cfg80211_start_ap: setting AP mode failed -52` as soon as
+hostapd starts. Its build tag (`sdio-g-cdc-full11n-reclaim-roml-wme-idsup`) has
+no `apsta`, the tag Broadcom gives its AP builds, and stock only ever runs the
+radio as a client. So `OHC_WIFI_AP_CAPABLE=0`: the HC-250 joins a network set from
+the web UI over Ethernet and never raises the setup AP. With a wired uplink up,
+`wlan0` stays down by design, as on every board.
+
 **BSS info v108.** Scan results then arrived, and `brcmf_inform_bss` dropped
 them: `Version 108 != WL_BSS_INFO_VERSION` (109). Version 109 only appends
 `SNR`, which `brcmfmac` never reads, and records carry their own length and IE
@@ -381,7 +389,6 @@ offset. So the diff accepts 108 as well.
   high, as stock leaves them. The Wi-Fi radio stays in reset until
   `S38wifi-radio` inserts the card.
 
-Not in the image yet: Zigbee (the feature brings Node, too big for a RAM image).
 
 ## Thermal shutdown (2026-11-11)
 
@@ -423,6 +430,52 @@ from stock, which had already set the field.
 The HC-250 DT gives the `twl` node a fixed 26 MHz `fck`, as mainline's
 Beagle-xM, GTA04 and LogicPD boards do.
 
+## Zigbee (2026-12-01)
+
+The EM357 is on UART2, which stock's kernel moves onto the McBSP3 pads (mode 1,
+from the saved mux table) and parks UART2's own pads as GPIOs 144–147. U-Boot leaves
+McBSP3 there, so on an SD boot UART2 sent into nothing and the radio looked dead.
+Kexec'd from stock it worked, with stock's mux still set. The DT now carries the
+mux (`uart2_pins`).
+
+The radio runs Control4's EmberZNet 4.7.2 and its bootloader talks at 115200 with
+no flow control. `zigbee` moves it onto openHC's 6.7.8 (EZSP 8, 57600) as on the
+other boards, in about 40 s. A return to stock puts Control4's image back from the
+tree the SD install keeps from stock: `ohc-boot-env.sh stock-io` now sends
+`/control4/firmware/pro/em357-uart-*.ebl` with the IO firmware, and
+`OHC_ZIGBEE_STOCK_ARCHIVE` names that directory. `zigbee` only moves a radio off
+Control4's firmware once it has found that image, so an install made before this
+(no image in `stock-io`) keeps 4.7.2 until `stock-io` is run again from stock.
+Proven on the unit: 4.7.2 → 6.7.8 → 4.7.2 → 6.7.8, the image read where `/data`
+has the partition mounted.
+
+## Persistent /data and SSH host keys
+
+`/data` is the `openhc` directory on the SD's `ohcdata` partition (p4), as the
+HC-800 keeps it on its disk. The SSH host keys live there too, so they no longer
+change at every boot. Everything that reads `stock-io` on p4 (Wi-Fi firmware,
+restore, Zigbee) reads it where `/data` mounted it: a second, read-only mount of
+the same filesystem fails.
+
+## The rear USB jack
+
+The jack is MUSB host through the TPS65950's PHY, with its 5 V switch held on. It
+carries the same USB features as the HC-800: drives shared over SMB (`storage`),
+a Z-Wave stick (`zwave`), a Bluetooth dongle (`bluetooth`) and USB/IP (`usbip`,
+off until the web UI turns it on). `gstreamer` is there for extensions that play
+into the outputs.
+
+`omap2plus_defconfig` sets `CONFIG_DEBUG_GPIO`, which logs a line for every GPIO
+request; iod polls the IO-MCU's relay and contact lines, so the kernel log
+filled within minutes. The HC-250 fragment turns it off.
+
+## Updates from the web UI
+
+`updated` writes the bundle's `openhc-hc250-kernel.img` to `openhc.img` on the
+OHCBOOT partition, beside the old one and renamed over it, after the same uImage
+check the flasher makes. The download lands on `/data`, so on the SD. A new image
+that fails three boots falls back to stock, as after any install.
+
 ## Kernel patches
 
 **None for the first boot.** Everything the board needs is mainline:
@@ -463,8 +516,5 @@ gives up (above).
 
 ## Next
 
-1. Component video on a TV.
-2. Zigbee: start the EM357 app from its bootloader at boot, then a root filesystem
-   on `ohcdata` (Zigbee/Node is too big for RAM).
-3. Wi-Fi: `brcmfmac` against stock's 4.218 firmware, then association.
-4. What the MADC inputs measure.
+1. What the MADC inputs measure.
+2. The SGX530 and an on-screen UI.
