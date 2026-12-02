@@ -37,7 +37,9 @@ impl Channel {
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq, utoipa::ToSchema)]
 pub struct Asset {
     pub name: String,
-    #[serde(rename = "browser_download_url", alias = "url")]
+    // GitHub's asset also has `url` (the API's); an alias for it would make
+    // every real release a duplicate-field error.
+    #[serde(rename = "browser_download_url")]
     pub url: String,
     #[serde(default)]
     pub size: u64,
@@ -90,6 +92,13 @@ mod tests {
         assert_eq!(version_for("openhc-ca1-2026.10.zip", "ca1").as_deref(), Some("2026.10"));
         assert!(version_for("openhc-ca1-notes.zip", "ca1").is_none());
         assert!(version_for("ohc-flasher-v1.2.0-linux", "ca1").is_none());
+    }
+    #[test]
+    fn parses_githubs_asset_json() {
+        let j = r#"{"assets":[{"url":"https://api.github.com/repos/x/releases/assets/1","name":"openhc-hc250-a058d1c-dev.zip","size":7,"browser_download_url":"https://github.com/x/openhc-hc250-a058d1c-dev.zip"}]}"#;
+        let rel: GhRelease = serde_json::from_str(j).unwrap();
+        let (a, v) = pick(&rel, "hc250").unwrap();
+        assert_eq!((a.url.as_str(), v.as_str()), ("https://github.com/x/openhc-hc250-a058d1c-dev.zip", "a058d1c-dev"));
     }
     #[test]
     fn channels() {
