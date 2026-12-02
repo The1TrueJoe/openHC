@@ -896,7 +896,7 @@ fn install_image(rest: &[String], with: Install) -> bool {
     for (rm, why) in &rej { println!("  (not {}: {why})", rm.name()); }
     let pl = method::plan(board, m);
     println!("  method: {} — {}", m.name(), m.summary());
-    for s in &pl.steps { println!("    - {s}"); }
+    for s in pl.steps.iter().chain(&with.steps(board)) { println!("    - {s}"); }
     for w in &pl.writes { println!("    ! {w}"); }
     println!("  recovery: {}", pl.reversible);
 
@@ -920,6 +920,9 @@ fn install_image(rest: &[String], with: Install) -> bool {
     if matches!(m, Method::Kexec | Method::Grub) {
         if !yes && !confirm(match m {
             Method::Kexec => "start openHC from RAM (writes nothing)",
+            _ if with.addon().is_some() => {
+                "write openhc-debian's root, the kernel partition and the bootloader, and reboot into it"
+            }
             _ => "write the kernel partition and the bootloader",
         }) {
             return false;
