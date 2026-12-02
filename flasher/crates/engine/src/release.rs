@@ -103,6 +103,9 @@ pub const KNOWN: &[&str] = &[
     // Listed so a release trimmed to just them still opens.
     "openhc-hc800-kernel.img",
     "openhc-initrd.gz",
+    // openhc-debian's HC-800 image: its loader initramfs and Debian root.
+    "openhc-hc800-loader.gz",
+    "openhc-hc800-rootfs.ext4.gz",
     // Static i686 kexec for launching from the stock HC-800 image, which has none.
     "kexec-i686-static",
     // The IO Extender: one legacy uImage, kernel + appended DTB + initramfs.

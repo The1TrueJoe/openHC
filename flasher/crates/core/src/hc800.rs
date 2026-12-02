@@ -47,6 +47,27 @@ pub const GRUB_KERNEL_ROOT: &str = "(hd0,2)";
 pub const KERNEL_FILE: &str = "/boot/openhc-bzImage";
 pub const INITRD_FILE: &str = "/boot/openhc-initrd.gz";
 
+/// openhc-debian's HC-800 image: openHC's kernel, a small loader initramfs in
+/// place of openHC's (written to [`INITRD_FILE`] all the same), and a Debian
+/// root, gzipped. The loader has its own name so a flasher that predates the
+/// image refuses it rather than install a loader with no root.
+pub const LOADER_IMAGE: &str = "openhc-hc800-loader.gz";
+pub const ROOT_IMAGE: &str = "openhc-hc800-rootfs.ext4.gz";
+
+/// On [`VENDOR_ROOT_PART`]: the Debian root the loader loop-mounts, and a new
+/// one the flasher leaves for it. The loader unpacks [`ROOT_GZ`] over
+/// [`ROOT_FILE`] at the next boot and deletes it, so an update writes nothing
+/// the running root uses.
+pub const ROOT_FILE: &str = "/openhc-root.ext4";
+pub const ROOT_GZ: &str = "/openhc-root.ext4.gz";
+
+/// The size a gzip stream unpacks to, from its trailer (ISIZE, modulo 4 GiB;
+/// the root is well under that).
+pub fn gzip_isize(gz: &[u8]) -> Option<u64> {
+    let t = gz.len().checked_sub(4).map(|i| &gz[i..])?;
+    (gz.len() >= 18 && gz[..2] == [0x1f, 0x8b]).then(|| u32::from_le_bytes([t[0], t[1], t[2], t[3]]) as u64)
+}
+
 /// Menu entry indices in the stock `menu.lst`, which we append to and never
 /// reorder — entry 0 is what the hardware factory-default button selects, and
 /// renumbering it would defeat the button.
@@ -348,4 +369,19 @@ fn default_file_body(entry: u8) -> String {
          # Do not move or edit it: savedefault rewrites these bytes directly,\n\
          # by sector, without going through the filesystem.\n"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gzip_isize_reads_the_trailer() {
+        let mut gz = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3];
+        gz.extend_from_slice(&[0; 4]); // CRC
+        gz.extend_from_slice(&1_782_579_200u32.to_le_bytes());
+        assert_eq!(gzip_isize(&gz), Some(1_782_579_200));
+        assert_eq!(gzip_isize(b"not a gzip stream at all"), None);
+        assert_eq!(gzip_isize(&gz[..10]), None);
+    }
 }
