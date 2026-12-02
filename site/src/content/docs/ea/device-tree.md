@@ -142,8 +142,8 @@ The items' offsets differ per box, so the MFH table is what locates them. See
 CEFDK leaves the VDC pipe running 720x480 out of a fixed buffer in an
 e820-reserved window, and `simple-framebuffer` takes it over as `/dev/fb0`. The
 values were read off the VDC on an EA-3: `upp_c` surface `0x7fc00000`, stride
-`0xb80` (736 px × 4 = 2944 bytes). Size is stride × height. Why it stays
-720x480: [graphics](/ea/graphics/#the-720x480-ceiling-and-why).
+`0xb80` (736 px × 4 = 2944 bytes). Size is stride × height. `ce5300-drm` takes
+it over at boot and sets real modes: [graphics](/ea/graphics/#simpledrm-the-720x480-fallback).
 
 ## LEDs and the ID button
 

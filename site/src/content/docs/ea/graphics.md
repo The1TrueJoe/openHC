@@ -6,7 +6,7 @@ sidebar:
 ---
 
 **The EA's GPU runs a fully open stack:** [powervr_sgx](https://github.com/The1TrueJoe/powervr_sgx)
-0.2.1, a DRM kernel driver, an open microkernel and a Mesa gallium driver for the
+0.2.2, a DRM kernel driver, an open microkernel and a Mesa gallium driver for the
 SGX545. No Intel or Imagination code runs on the box, and the userspace is
 native 64-bit. The on-screen web view is the HC-800's: WebKit's WPE Platform DRM
 display, on Mesa.
@@ -27,7 +27,7 @@ on a port of its GPL kernel driver. That story is in
 
 The GPU only renders. Mesa's kmsro pairs it with the display device:
 - With `ce5300-drm`, a buffer to show is a ce5300 dumb buffer, contiguous memory the display controller scans out, imported into the SGX through PRIME. Nothing is copied; kmscube measured 289 fps at 480p.
-- With `simpledrm`, a buffer to show is a simpledrm buffer that simpledrm copies to the CEFDK framebuffer, at 720x480 only (see [the 720x480 ceiling](#the-720x480-ceiling-and-why)).
+- With `simpledrm`, a buffer to show is a simpledrm buffer that simpledrm copies to the CEFDK framebuffer, at 720x480 only (see [the simpledrm fallback](#simpledrm-the-720x480-fallback)).
 
 The driver loads the microkernel when it probes and starts the GPU itself, so
 nothing runs at boot for the GPU. On the bootstrap kernel `powervr_sgx` is a
@@ -50,14 +50,10 @@ and the display card is the one `/sys/class/drm/card*-HDMI-A-1` belongs to.
 `card1` and `renderD128` are the GPU.
 
 `kmscube` is in the image as a GL check: `kmscube -D /dev/dri/card<display>` draws a
-spinning cube on the display, at about 100 fps at 720x480. Stop the web view
+spinning cube on the display. Stop the web view
 first, since only one program can drive the display. Run over ssh, give it a
 stdin that stays open (`sleep 60 | kmscube ...`): it quits on the first byte,
 or the end, of its input.
-
-Every frame shown is copied by simpledrm from the GPU's buffer to the CEFDK
-framebuffer with the CPU: kmscube at full speed costs about a quarter of the CPU
-in that copy, and an idle web view nothing.
 
 A job that hangs the GPU is reset (`job timed out ...; resetting`, then
 `microkernel started again`); the GL context that caused it is reported lost
@@ -77,19 +73,73 @@ DRM display, loading the dashboard webd already serves (or any URL you give
 it). Turning it off stops the view and redraws the splash, no reboot. The
 script and `webview` are the HC-800's too (`packages/webview`).
 
-## The 720x480 ceiling, and why
+## The web view on the GPU
 
-The panel is 720x480 and that isn't a setting anywhere in openHC. CEFDK leaves
-the display pipe enabled with a 720x480 timing scanning ARGB8888 out of
-`0x7fc00000`; the board device tree just describes that existing buffer to
-`simple-framebuffer` (a `/chosen/framebuffer` node). **simplefb and simpledrm
-have no modeset path by design**: they describe a framebuffer somebody else
-configured. simpledrm offers it as one fixed mode, and every frame shown is a
-CPU copy of its damaged area into that framebuffer.
+The EA and the HC-800 run one webview stack: WebKit's WPE Platform DRM display.
+On the EA, Mesa's `sgx` driver renders and `ce5300-drm` scans out
+([issue #55](https://github.com/The1TrueJoe/openHC/issues/55) has the history).
 
-So the UI is SD until someone drives the display controller properly, which means
-a real modeset driver against the register map in the vendor's `gdl_server.ko`.
-That is a separate project from 3D and is not required for any of the above.
+**Nothing is copied.** The web process opens a GBM device on the display card, so
+kmsro allocates each frame as a ce5300 dumb buffer and the SGX renders into it
+through PRIME. WebKit hands the frame to the UI process as a dma-buf (its
+`EGLImage` swap chain), and the UI process puts that buffer on the primary plane.
+On a running view the web process holds `renderD128` and dma-bufs, and
+`/sys/kernel/debug/dri/<display>/state` shows the plane scanning a 1280x720 `XR24`
+buffer allocated by `webview`. Neither process holds a frame-sized shared-memory
+buffer, which is what WebKit's `SharedMemory` swap chain (a `glReadPixels` per
+frame) would show.
+
+**Tiles are painted on the GPU too.** WebKit 2.50 paints layer tiles with Skia,
+either on the GPU or on CPU worker threads. On the EA, `board.env` sets
+`OHC_DISPLAY_PAINT=gpu`, and `S95ohc-display` turns that into
+`WEBKIT_SKIA_CPU_PAINTING_THREADS=0`.
+
+Measured on an EA-1 at 1280x720 (2026-12-02, main 4c981be: Mesa 26.2.5 `sgx`,
+powervr_sgx 0.2.2, WebKit 2.50). No monitor was attached, so a 720p EDID went in
+through DRM's `edid_override`, and the pictures were read back from the scanned-out
+buffer. Frame rate is `requestAnimationFrame` over 10 s windows; CPU is the
+whole box, four threads:
+
+| Page | Frame rate (p95 frame) | CPU, GPU painting | CPU, WebKit's default (CPU and GPU) |
+|---|---|---|---|
+| the dashboard, idle | — | 2% | 5% |
+| six cards animated with CSS transforms | 61.5 fps (17 ms) | 10% | 9% |
+| full-screen repaint every frame (gradient and text) | 18.1 fps (65 ms) | 14% | 55%, at 13.1 fps (93 ms) |
+| 2D canvas, 200 rectangles a frame | 29.3 fps (47 ms) | 18% | 18% |
+
+- Animations that only move layers run at the full 60 Hz, for about a tenth of the
+  CPU.
+- A page that repaints the whole screen every frame is limited by painting, not by
+  presenting. With CPU painting, two Skia worker threads take about 85% of a core
+  each. On the GPU it runs faster and leaves the CPU mostly idle.
+- The dashboard painted on the GPU differs from the CPU-painted one only in text
+  anti-aliasing (0.2% of bytes, largest step 39 of 255).
+- A 12-minute soak, cycling these pages and the dashboard, gave no GPU resets or
+  kernel messages.
+
+Before [#177](https://github.com/The1TrueJoe/openHC/pull/177) the EA ran WebKit's
+libwpe API on our own `wpebackend-pvr` and the Cedarview DDK, presenting through
+the DDK's framebuffer WSEGL. That path blitted the whole surface on every swap
+and topped out at about 29 fps at 720x480, whatever was drawn (see
+[The impossible GPU](/log/the-impossible-gpu/)). WPE Platform on ce5300-drm
+presents 2.7 times the pixels at 60 fps with no copy, and its dark mode is
+WebKit's own (`WPE_SETTING_DARK_MODE`), so the WebKit patches that path needed
+are gone.
+
+`ce5300-drm` has no vblank interrupt yet, so it completes each page flip at once.
+WebKit still paces animation to the mode's 60 Hz, but flips aren't synchronized
+to the scanout.
+
+## simpledrm: the 720x480 fallback
+
+CEFDK leaves the display pipe enabled with a 720x480 timing scanning ARGB8888 out
+of `0x7fc00000`. The board device tree describes that buffer to
+`simple-framebuffer` (a `/chosen/framebuffer` node), and simpledrm drives it until
+`ce5300-drm` takes over. With `ce5300_drm.takeover=0`, simpledrm keeps the
+display. **simpledrm has no modeset path by design**: it offers that buffer as one
+fixed 720x480 mode, and every frame shown is a CPU copy of its damaged area into
+it. kmscube runs at about 100 fps there, and at full speed about a quarter of the
+CPU goes into that copy.
 
 ## Keyboards and mice
 
@@ -98,10 +148,10 @@ hub (the `usb-input` feature brings the kernel side: evdev, usbhid, hid-generic)
 WebKit's DRM display reads them through libinput, as on the HC-800. The layout is
 US unless `XKB_DEFAULT_LAYOUT` says otherwise.
 
-simpledrm has no cursor plane, so the page draws the cursor itself: `webview` injects a
-small script that keeps a click-through element under the pointer. It shows a hand
-over links and an I-beam over text fields, and hides while you type or after a few
-idle seconds. `WEBVIEW_CURSOR=0` turns it off for a touch-only panel. The HC-800
+`ce5300-drm` has only a primary plane, no cursor plane, so the page draws the
+cursor itself: `webview` injects a small script that keeps a click-through
+element under the pointer. It shows a hand over links and an I-beam over text
+fields, and hides while you type or after a few idle seconds. `WEBVIEW_CURSOR=0` turns it off for a touch-only panel. The HC-800
 uses the same cursor.
 
 ## The constraint that actually decides the UI: RAM
