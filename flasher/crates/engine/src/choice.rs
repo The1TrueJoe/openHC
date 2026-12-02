@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use ohc_flash_core::board::{Board, Family};
+use ohc_flash_core::hc800;
 use ohc_flash_transport as tp;
 
 use crate::{updates, Event, Progress};
@@ -83,6 +84,25 @@ impl Install {
                 matches!(board.family, Family::Ea | Family::Hc)
             }
         }
+    }
+
+    /// What this choice adds to the method's plan (the dry run and the GUI's
+    /// list): openhc-debian's root and first boot, then the add-on.
+    pub fn steps(self, board: &Board) -> Vec<String> {
+        if self.addon().is_none() {
+            return Vec::new();
+        }
+        let mut v = Vec::new();
+        if board.family == Family::Hc {
+            v.push(format!(
+                "write openhc-debian's root as a file on Control4's root partition ({}), beside Control4's own files",
+                hc800::VENDOR_ROOT_PART
+            ));
+            v.push("reboot into openhc-debian once: its first boot unpacks the root (5-10 minutes)".into());
+            v.push("once it answers, make it the GRUB default".into());
+        }
+        v.push(format!("add {} over SSH (Debian packages and Python: a few minutes)", self.title()));
+        v
     }
 
     /// The image's repository and its zip names' prefix.
@@ -193,6 +213,14 @@ mod tests {
         assert!(!Install::HomeAssistant.fits(b("ca1")) && !Install::MusicAssistant.fits(b("ca1")));
         assert!(Install::ALL.iter().all(|i| i.fits(b("ea3-v1"))));
         assert!(Install::ALL.iter().all(|i| Install::parse(i.name()) == Some(*i)));
+    }
+
+    #[test]
+    fn the_assistants_list_their_debian_steps() {
+        let hc = ohc_flash_core::board::by_name("hc800").unwrap();
+        let st = Install::HomeAssistant.steps(hc);
+        assert!(st.iter().any(|s| s.contains("/dev/sda4")) && st.iter().any(|s| s.contains("first boot")));
+        assert!(Install::Openhc.steps(hc).is_empty());
     }
 
     #[test]
