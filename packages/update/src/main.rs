@@ -331,6 +331,7 @@ fn addon_after_update(app: Arc<App>) {
                     s.state = "idle".into();
                     s.addon = None;
                     s.progress = None;
+                    s.error = None;
                 });
                 return;
             }
@@ -371,12 +372,16 @@ fn add_addon(app: &App, mode: &str) -> Result<(), String> {
     let st = std::process::Command::new("sh")
         .arg("-c")
         .arg(format!(
-            "tar xzf {t} -C {d} && rm -f {t} && sh {d}/install.sh {mode} >{l} 2>&1",
+            // An earlier attempt cut short (a full disk, a power cut) leaves
+            // dpkg half done, and apt then refuses everything: finish it first.
+            "tar xzf {t} -C {d} && rm -f {t} && {{ dpkg --configure -a; apt-get -f install -y -qq; \
+             sh {d}/install.sh {mode}; }} >{l} 2>&1",
             t = tgz.display(),
             d = dir.display(),
             l = log.display()
         ))
         .env("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/openhc/busybox")
+        .env("DEBIAN_FRONTEND", "noninteractive")
         .status()
         .map_err(|e| e.to_string())?;
     if !st.success() {
