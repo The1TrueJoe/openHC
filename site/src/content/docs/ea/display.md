@@ -5,10 +5,10 @@ sidebar:
   order: 10.5
 ---
 
-The EA's picture today is whatever CEFDK left: 720x480p on pipe A, scanned out of
-`0x7fc00000` and described to Linux as a simple framebuffer (see
-[graphics](/ea/graphics/#the-720x480-ceiling-and-why)). Hotplug, EDID and real
-modes need a driver that owns three blocks:
+CEFDK leaves 720x480p on pipe A, scanned out of `0x7fc00000` and described to
+Linux as a simple framebuffer (see
+[graphics](/ea/graphics/#simpledrm-the-720x480-fallback)). `ce5300-drm` takes it
+over at boot for hotplug, EDID and real modes. It owns three blocks:
 - the display controller (VDC);
 - the HDMI transmitter;
 - the display PLL.

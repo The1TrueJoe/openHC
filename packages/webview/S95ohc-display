@@ -9,7 +9,10 @@
 #
 # webview runs on WebKit's WPE Platform API: its DRM platform renders through
 # Mesa (sgx on the EAs, i915 on the HC-800) and scans out straight to KMS (the
-# EAs' simpledrm, the HC-800's i915). Restarted if it exits.
+# EAs' ce5300-drm, the HC-800's i915). Restarted if it exits.
+#
+# OHC_DISPLAY_PAINT=gpu (board.env): WebKit paints every tile on the GPU, none
+# on CPU threads (the EAs, whose CPU is kept for other work).
 #
 # reload is live: a running view takes the URL and theme on its control FIFO, so
 # a URL or theme change never drops to the splash — only enabling/disabling
@@ -90,6 +93,7 @@ reload() {
 # The log is the current run's (no syslog on this image), like the EAs'.
 run() {
 	export HOME="$RUN" XDG_RUNTIME_DIR="$RUN"
+	[ "$OHC_DISPLAY_PAINT" = gpu ] && export WEBKIT_SKIA_CPU_PAINTING_THREADS=0
 	while :; do
 		load
 		printf '%s\n' "$url" > "$RUN/url"
