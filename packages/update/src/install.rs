@@ -1,9 +1,10 @@
 //! Putting a downloaded image on THIS box — one installer per board.
 //!
-//! The same writes the flasher does over SSH, done locally. Only the HC-800 has
-//! one so far; the others check and download, and their install says to use
+//! The same writes the flasher does over SSH, done locally. The HC-800 and the
+//! HC-250 have one; the others check and download, and their install says to use
 //! the flasher until theirs lands (each board stores its kernel differently:
 //! the EAs in the MFH/eMMC, the CA-1 behind boot.scr, the IO Extender in NAND).
+use ohc_flash_core::hc250 as h250;
 use ohc_flash_core::hc800 as hc;
 use std::fs::File;
 use std::io::{Read, Write};
@@ -11,12 +12,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub fn supported(board: &str) -> bool {
-    board == "hc800"
+    matches!(board, "hc800" | "hc250")
 }
 
 pub fn install(board: &str, bundle: &Path) -> Result<(), String> {
     match board {
         "hc800" => hc800(bundle),
+        "hc250" => hc250(bundle),
         other => Err(format!("no on-box installer for {other} yet — install this release with ohc-flash")),
     }
 }
@@ -39,6 +41,44 @@ pub fn looks_like_bzimage(b: &[u8]) -> bool {
 }
 pub fn looks_like_gzip(b: &[u8]) -> bool {
     b.len() > 2 && b[0] == 0x1f && b[1] == 0x8b
+}
+
+/// Write `data` beside `dst` and rename it over, so a power cut leaves either
+/// file whole, then check the size.
+fn replace(dst: &Path, data: &[u8]) -> Result<(), String> {
+    let tmp = dst.with_extension("new");
+    let mut f = File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    f.write_all(data).and_then(|_| f.sync_all()).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    drop(f);
+    std::fs::rename(&tmp, dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    let got = std::fs::metadata(dst).map(|m| m.len()).unwrap_or(0);
+    if got != data.len() as u64 {
+        return Err(format!("{}: wrote {got} bytes, expected {}", dst.display(), data.len()));
+    }
+    Ok(())
+}
+
+/// The HC-250 (SD install): replace `openhc.img` on the SD's OHCBOOT partition,
+/// which U-Boot's bootohc loads. Nothing else is touched, the NAND least of all.
+/// An image that fails to come up three times lands the box on stock (the EEPROM
+/// try count), as after any install.
+fn hc250(bundle: &Path) -> Result<(), String> {
+    let mut z = zip::ZipArchive::new(File::open(bundle).map_err(|e| format!("{}: {e}", bundle.display()))?)
+        .map_err(|e| format!("not a zip: {e}"))?;
+    let img = read_one(&mut z, &[h250::IMAGE_FILE])?;
+    h250::check_image(&img)?;
+    drop(z);
+    let mnt = PathBuf::from("/run/ohc/update/boot");
+    std::fs::create_dir_all(&mnt).map_err(|e| e.to_string())?;
+    let label = format!("LABEL={}", h250::BOOT_LABEL);
+    let st = Command::new("mount").args(["-t", "vfat", &label]).arg(&mnt).status().map_err(|e| e.to_string())?;
+    if !st.success() {
+        return Err(format!("cannot mount {label}: is openHC installed on the SD?"));
+    }
+    let r = replace(&mnt.join(h250::SD_IMAGE), &img);
+    let _ = Command::new("sync").status();
+    let _ = Command::new("umount").arg(&mnt).status();
+    r
 }
 
 /// The HC-800: replace the kernel and initramfs on the kernel partition (sda3),
@@ -65,16 +105,7 @@ fn hc800(bundle: &Path) -> Result<(), String> {
     }
     let r = (|| {
         for (file, data) in [(hc::KERNEL_FILE, &kernel), (hc::INITRD_FILE, &initrd)] {
-            let dst = mnt.join(file.trim_start_matches('/'));
-            let tmp = dst.with_extension("new");
-            let mut f = File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-            f.write_all(data).and_then(|_| f.sync_all()).map_err(|e| format!("{}: {e}", tmp.display()))?;
-            drop(f);
-            std::fs::rename(&tmp, &dst).map_err(|e| format!("{}: {e}", dst.display()))?;
-            let got = std::fs::metadata(&dst).map(|m| m.len()).unwrap_or(0);
-            if got != data.len() as u64 {
-                return Err(format!("{file}: wrote {got} bytes, expected {}", data.len()));
-            }
+            replace(&mnt.join(file.trim_start_matches('/')), data)?;
         }
         Ok(())
     })();
@@ -94,6 +125,6 @@ mod tests {
         assert!(!looks_like_bzimage(&[0u8; 0x300]));
         assert!(looks_like_gzip(&[0x1f, 0x8b, 8]));
         assert!(!looks_like_gzip(b"PK"));
-        assert!(supported("hc800") && !supported("ca1"));
+        assert!(supported("hc800") && supported("hc250") && !supported("ca1"));
     }
 }

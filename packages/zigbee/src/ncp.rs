@@ -48,6 +48,10 @@ pub struct Config {
     pub update: bool,
     pub btl_baud: u32,
     pub app_bauds: Vec<u32>,
+    /// Where Control4's own image is (archive, member), when the board names
+    /// one: a running radio is moved off Control4's firmware only if that image
+    /// can be found, so a return to stock can always put it back.
+    pub stock: Option<(String, String)>,
 }
 
 /// Run the app (a "2" to a bootloader that is waiting; ignored by a running
@@ -129,6 +133,22 @@ fn describe(v: &NcpVersion) -> String {
     format!("EmberZNet {} (EZSP v{})", ash::stack_str(v.stack), v.protocol)
 }
 
+fn stock_reachable(cfg: &Config) -> bool {
+    match &cfg.stock {
+        None => true,
+        Some((archive, member)) => match crate::stock::find(archive, member) {
+            Ok(src) => {
+                println!("zigbee: Control4's image for a return to stock: {src}");
+                true
+            }
+            Err(e) => {
+                println!("zigbee: {e}");
+                false
+            }
+        },
+    }
+}
+
 /// The boot path: find the NCP, bring its firmware up to the image's version if
 /// it is behind, and leave the tty at the baud the app talks. Returns that baud
 /// and version, or None when no app answers (the caller holds the port anyway).
@@ -159,6 +179,10 @@ pub fn ensure(fd: RawFd, cfg: &Config) -> Option<(u32, NcpVersion)> {
 
     println!("zigbee: NCP runs {} at {baud} baud", describe(&v));
     match img {
+        Some(img) if v.stack < img.stack && !stock_reachable(cfg) => {
+            println!("zigbee: keeping {}: Control4's image is not where the board says, so stock could not get it back", ash::stack_str(v.stack));
+            Some((baud, v))
+        }
         Some(img) if v.stack < img.stack => {
             println!(
                 "zigbee: updating the NCP {} -> {} from {}",
@@ -342,6 +366,7 @@ mod tests {
             update: true,
             btl_baud: 115200,
             app_bauds: vec![115200],
+            stock: None,
         };
         let got = ensure(host.as_raw_fd(), &cfg);
         let (_, v) = got.expect("the updated NCP should answer");
@@ -372,6 +397,7 @@ mod tests {
             update: true,
             btl_baud: 115200,
             app_bauds: vec![115200],
+            stock: None,
         };
         let (_, v) = ensure(host.as_raw_fd(), &cfg).expect("flashed from the bootloader");
         assert_eq!(v.stack, 0x6780);

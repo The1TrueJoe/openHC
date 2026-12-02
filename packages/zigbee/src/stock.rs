@@ -10,7 +10,8 @@
 //! factory rootfs Control4's own restore unpacks) carries it, so it is taken from
 //! there: `OHC_ZIGBEE_STOCK_ARCHIVE` names the partition and the archive on it,
 //! `OHC_ZIGBEE_STOCK_MEMBER` the image inside (Control4 keeps it under
-//! /control4/firmware/pro). The partition is only ever mounted read-only.
+//! /control4/firmware/pro). The partition is only ever mounted read-only, or
+//! read where it is mounted already.
 //!
 //! A radio that runs something older than openHC's image was never reflashed by
 //! openHC (it only ever moves a radio up to its own), so it is left alone.
@@ -74,6 +75,11 @@ fn describe(v: &NcpVersion) -> String {
     format!("EmberZNet {} (EZSP v{})", ash::stack_str(v.stack), v.protocol)
 }
 
+/// Where Control4's image is, without flashing anything (`<spec>:<member>`).
+pub fn find(archive: &str, member: &str) -> Result<String, String> {
+    extract(archive, member).map(|(src, _)| src)
+}
+
 /// `<device>:<archive path on it>`, e.g. `/dev/sda2:/restore_images/root-fs-sherman.tgz`.
 fn parse_archive(spec: &str) -> Result<(&str, &str), String> {
     match spec.split_once(':') {
@@ -110,10 +116,19 @@ impl Drop for Mount {
     }
 }
 
-/// Unpack the one image matching `member` from the archive, read-only.
+/// Where `dev` is mounted in `mounts` (/proc/mounts), if it is.
+fn mount_point(mounts: &str, dev: &str) -> Option<PathBuf> {
+    mounts.lines().find_map(|l| {
+        let mut f = l.split_whitespace();
+        (f.next()? == dev).then(|| f.next().map(PathBuf::from))?
+    })
+}
+
+/// Unpack the one image matching `member` from the archive, read-only. The
+/// archive may also be a directory: a tree kept from stock (the HC-250's
+/// stock-io on its ohcdata partition).
 fn extract(spec: &str, member: &str) -> Result<(String, Vec<u8>), String> {
     let (dev, path) = parse_archive(spec)?;
-    let dec = decompressor(path)?;
     let pats = member_patterns(member);
     if [spec, member].iter().any(|s| s.contains('\'')) {
         return Err("a quote in the archive or member name; not passing it through a shell".into());
@@ -122,25 +137,42 @@ fn extract(spec: &str, member: &str) -> Result<(String, Vec<u8>), String> {
     let out = Path::new(WORK).join("x");
     let _ = std::fs::remove_dir_all(&out);
     std::fs::create_dir_all(&mnt).and_then(|_| std::fs::create_dir_all(&out)).map_err(|e| format!("{WORK}: {e}"))?;
-    let ok = Command::new("mount").args(["-o", "ro", dev]).arg(&mnt).status().map(|s| s.success());
-    if !matches!(ok, Ok(true)) {
-        return Err(format!("cannot mount {dev} read-only"));
-    }
-    let guard = Mount(mnt.clone());
-    let arch = mnt.join(path.trim_start_matches('/'));
+    // Mounted already (read-write as /data, say): a read-only mount of the
+    // same filesystem would fail with EBUSY, so read it where it is.
+    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let (root, guard) = match mount_point(&mounts, dev) {
+        Some(p) => (p, None),
+        None => {
+            let ok = Command::new("mount").args(["-o", "ro", dev]).arg(&mnt).status().map(|s| s.success());
+            if !matches!(ok, Ok(true)) {
+                return Err(format!("cannot mount {dev} read-only"));
+            }
+            (mnt.clone(), Some(Mount(mnt.clone())))
+        }
+    };
+    let arch = root.join(path.trim_start_matches('/'));
     if !arch.exists() {
         return Err(format!("{dev} has no {path}"));
     }
     println!("zigbee: looking for {member} in {dev}:{path}");
-    // busybox tar matches the names with fnmatch, but exits 1 for whichever
-    // spelling did not occur, so the result is judged by what landed.
-    let sh = format!(
-        "{dec} '{}' | tar -x -f - -C '{}' '{}' '{}' 2>/dev/null; true",
-        arch.display(),
-        out.display(),
-        pats[0],
-        pats[1]
-    );
+    let sh = if arch.is_dir() {
+        // The glob stays outside the quotes so the shell expands it.
+        if !pats[1].chars().all(|c| c.is_ascii_alphanumeric() || "._-/*?".contains(c)) {
+            return Err(format!("{member}: only letters, digits and ._-/*? in a member name"));
+        }
+        format!("cp '{}'/{} '{}'/ 2>/dev/null; true", arch.display(), pats[1], out.display())
+    } else {
+        // busybox tar matches the names with fnmatch, but exits 1 for whichever
+        // spelling did not occur, so the result is judged by what landed.
+        format!(
+            "{} '{}' | tar -x -f - -C '{}' '{}' '{}' 2>/dev/null; true",
+            decompressor(path)?,
+            arch.display(),
+            out.display(),
+            pats[0],
+            pats[1]
+        )
+    };
     let _ = Command::new("sh").args(["-c", &sh]).status();
     drop(guard);
     let mut found = Vec::new();
@@ -185,6 +217,13 @@ mod tests {
         );
         assert!(parse_archive("sda2:/x.tgz").is_err());
         assert!(parse_archive("/dev/sda2").is_err());
+    }
+
+    #[test]
+    fn finds_an_existing_mount() {
+        let m = "rootfs / rootfs rw 0 0\n/dev/mmcblk0p4 /mnt/ohc-datadev ext4 rw,noatime 0 0\n/dev/mmcblk0p4 /data ext4 rw 0 0\n";
+        assert_eq!(mount_point(m, "/dev/mmcblk0p4"), Some(PathBuf::from("/mnt/ohc-datadev")));
+        assert_eq!(mount_point(m, "/dev/mmcblk0p3"), None);
     }
 
     #[test]

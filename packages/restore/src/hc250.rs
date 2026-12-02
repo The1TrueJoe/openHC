@@ -50,12 +50,21 @@ fn set_byte(off: u64, v: u8) -> io::Result<()> {
 
 /// Control4's IO image back, from the tree the install kept on ohcdata.
 fn iomcu_from_sd() -> io::Result<String> {
-    std::fs::create_dir_all(DATA_MNT)?;
-    let st = Command::new("mount").args(["-t", "ext4", "-o", "ro", DATA, DATA_MNT]).status()?;
-    if !st.success() {
-        return Err(io::Error::other(format!("mount {DATA} failed: {st}")));
-    }
-    let root = std::path::Path::new(DATA_MNT).join(STOCK_IO);
+    // Mounted read-write as /data already: a read-only mount would fail (EBUSY).
+    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let mounted = mount_point(&mounts, DATA);
+    let base = match &mounted {
+        Some(p) => p.clone(),
+        None => {
+            std::fs::create_dir_all(DATA_MNT)?;
+            let st = Command::new("mount").args(["-t", "ext4", "-o", "ro", DATA, DATA_MNT]).status()?;
+            if !st.success() {
+                return Err(io::Error::other(format!("mount {DATA} failed: {st}")));
+            }
+            DATA_MNT.to_string()
+        }
+    };
+    let root = std::path::Path::new(&base).join(STOCK_IO);
     let r = if root.join("control4/firmware/io").is_dir() {
         crate::iomcu::restore_from_root(&root).map_err(io::Error::other)
     } else {
@@ -63,8 +72,18 @@ fn iomcu_from_sd() -> io::Result<String> {
             "no stock IO firmware kept on {DATA} (ohc-sd-install stock-io); --keep-iomcu restores without it"
         )))
     };
-    let _ = Command::new("umount").arg(DATA_MNT).status();
+    if mounted.is_none() {
+        let _ = Command::new("umount").arg(DATA_MNT).status();
+    }
     r
+}
+
+/// Where `dev` is mounted in `mounts` (/proc/mounts), if it is.
+fn mount_point(mounts: &str, dev: &str) -> Option<String> {
+    mounts.lines().find_map(|l| {
+        let mut f = l.split_whitespace();
+        (f.next()? == dev).then(|| f.next().map(str::to_string))?
+    })
 }
 
 fn booted_from_sd() -> bool {
@@ -123,4 +142,16 @@ pub fn is_hc250() -> bool {
     std::fs::read_to_string("/etc/openhc-release")
         .map(|r| r.lines().any(|l| l.trim() == "board=hc250"))
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_ohcdata_where_data_mounted_it() {
+        let m = "rootfs / rootfs rw 0 0\n/dev/mmcblk0p4 /mnt/ohc-datadev ext4 rw,noatime 0 0\n";
+        assert_eq!(mount_point(m, DATA).as_deref(), Some("/mnt/ohc-datadev"));
+        assert_eq!(mount_point(m, "/dev/mmcblk0p3"), None);
+    }
 }

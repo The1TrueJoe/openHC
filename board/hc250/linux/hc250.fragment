@@ -57,3 +57,7 @@ CONFIG_FB_DEVICE=y
 # Wi-Fi: Broadcom FullMAC on MMC2.
 CONFIG_BRCMFMAC=m
 CONFIG_BRCMFMAC_SDIO=y
+
+# omap2plus turns it on; every gpiod line request then logs to the console
+# (iod polls the IO-MCU's lines).
+# CONFIG_DEBUG_GPIO is not set

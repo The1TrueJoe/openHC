@@ -38,7 +38,7 @@ and Control4 spec doc DOC-00031-C.
 | Zigbee SoC | EM357 ? | EM357 ? | EM357 ? | EM357 ? | EM357 | EM35x ? |
 | Zigbee attach | USB-CP2104 | USB-CP2104 | USB ? | on-SoC UART (ttyS4) | on-SoC UART (ttyS1) | on-SoC UART (ttymxc4) |
 | Z-Wave | ? | ZM5304 | ? | **none on-board** | none seen | ZM5304 (ttymxc3) |
-| Wi-Fi | ath9k | **none** | ath9k (V1 only) | USB RTL8192SU (r8712u) | Broadcom SDIO (dhd), held in reset | RTL8723BS (SDIO) |
+| Wi-Fi | ath9k | **none** | ath9k (V1 only) | USB RTL8192SU (r8712u) | BCM4319 SDIO (brcmfmac), station only | RTL8723BS (SDIO) |
 | Audio DSP | ADAU1451 | ADAU1451 | **2× ADAU1451 + Spartan-6 FPGA** | none | none | none |
 | Analog codec | ? | AK4621EF | AK4490 ×2, AK5388 | ALC888-VD (HDA) | TPS65950 | none |
 | Audio out | ? | line + coax + HDMI | 2 analog + 2 coax + HDMI | 2x line + coax S/PDIF | line (TPS65950) + HDMI | none |
