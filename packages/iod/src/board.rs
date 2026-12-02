@@ -211,13 +211,6 @@ pub struct Io {
     /// contact as made.
     pub contacts_active_low: bool,
 
-    /// The GPIO chip by DRIVER LABEL, not number — the number depends on probe
-    /// order and has moved between kernels on this hardware.
-    pub gpio_chip: Option<String>,
-    /// Line that holds the IO microcontroller in reset. Having this is what
-    /// makes a wedged MCU recoverable without a power cycle.
-    pub io_reset_gpio: Option<u32>,
-
     pub serials: Vec<SerialPort>,
 }
 
@@ -469,8 +462,6 @@ impl Board {
                 relays: d.relays,
                 contacts: d.contacts,
                 contacts_active_low: backend == Backend::Gpio,
-                gpio_chip: e.get("OHC_GPIO_CHIP_LABEL").filter(|s| !s.is_empty()).cloned(),
-                io_reset_gpio: e.get("OHC_GPIO_IO_RESET").and_then(|v| v.parse().ok()),
                 serials,
                 backend,
             },

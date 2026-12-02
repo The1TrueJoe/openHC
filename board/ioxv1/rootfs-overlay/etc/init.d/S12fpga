@@ -17,16 +17,10 @@
 # box this script says so plainly and the board simply comes up with relays,
 # contacts, LEDs and buttons (all native GPIO) and no serial/IR — which is the
 # truth, not a failure.
-[ -r /opt/ohc/board.env ] && . /opt/ohc/board.env
-
-FW="${OHC_FPGA_FIRMWARE:-/lib/firmware/c4/iox-fpga.bin}"
+FW=/lib/firmware/c4/iox-fpga.bin
 
 start() {
-    # Only IOX-class boards carry this FPGA.
-    [ "$OHC_FPGA" = "xilinx-slave-serial" ] || {
-        echo "fpga: no slave-serial FPGA on this board"; return 0; }
-
-    # The driver exposes a 'firmware' sysfs attribute on the fpga platform node.
+    # The DT's FPGA node, bound to ohc-iox-fpga, has a 'firmware' attribute.
     D=$(ls -d /sys/devices/platform/soc/*fpga* 2>/dev/null | head -1)
     [ -n "$D" ] && [ -w "$D/firmware" ] || {
         echo "fpga: ohc-iox-fpga driver not present (no firmware sysfs)"; return 1; }

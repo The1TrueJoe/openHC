@@ -560,33 +560,22 @@ async fn mcu_online(within: Duration) -> bool {
 /// gets there before any knock, and after that the part answers nothing. Bound
 /// again, the driver knocks first and starts the application (ohc_bringup).
 ///
-/// One polarity: board.env's is confirmed against the vendor OS (released =
-/// high). Trying the other would leave the part held in reset under a driver
-/// that has just bound to it, and so nothing to answer.
+/// The line is the one the DT names `io_reset`. Where the io-mcu node takes it
+/// as `reset-gpios` the driver pulses it on bind if the part is silent, so iod
+/// only rebinds. Otherwise (the HC-800) iod claims it once and keeps it:
+/// released, the line could fall back to holding the part in reset.
 async fn mcu_reset(c: &Arc<Config>) -> Out {
-    let chip_label = c
-        .board
-        .io
-        .gpio_chip
-        .clone()
-        .ok_or_else(|| Fault::NoSuch("this board declares no GPIO chip".into()))?;
-    let line_no = c
-        .board
-        .io
-        .io_reset_gpio
-        .ok_or_else(|| Fault::NoSuch("this board declares no IO reset line".into()))?;
+    let line = crate::gpio::find_line("io_reset")
+        .map_err(|_| Fault::NoSuch("this board names no io_reset line".into()))?;
     let device = mcu_device()
         .ok_or_else(|| Fault::NoSuch("no IO microcontroller device under /sys/bus/serial".into()))?;
+    let by_driver = line.kernel_owned;
 
-    // Claim the line once and keep it. A released line reverts to the kernel's
-    // default, which for an undocumented reset pin could mean leaving the part
-    // held in reset by the very call meant to revive it.
-    {
+    if !by_driver {
         let mut held = c.io_reset.lock().unwrap();
         if held.is_none() {
-            let chip = crate::gpio::find_chip(&chip_label).map_err(|e| Fault::Io(e.to_string()))?;
             *held = Some(
-                crate::gpio::Line::request_output(&chip, line_no, true)
+                crate::gpio::Line::request_output(&line.chip, line.offset, true)
                     .map_err(|e| Fault::Io(format!("cannot claim the reset line: {e}")))?,
             );
         }
@@ -594,13 +583,15 @@ async fn mcu_reset(c: &Arc<Config>) -> Out {
 
     // Not bound (a failed earlier attempt) is fine; the bind below is what counts.
     let _ = std::fs::write(format!("{MCU_DRIVER}/unbind"), &device);
-    let pulsed = {
+    let pulsed = if by_driver {
+        Ok(())
+    } else {
         let held = c.io_reset.lock().unwrap();
-        let line = held.as_ref().expect("claimed above");
-        let low = line.set(false);
+        let l = held.as_ref().expect("claimed above");
+        let low = l.set(false);
         std::thread::sleep(Duration::from_millis(200));
         // Released whatever happened above: never leave the part in reset.
-        low.and(line.set(true))
+        low.and(l.set(true))
     };
     let bound = std::fs::write(format!("{MCU_DRIVER}/bind"), &device);
     pulsed.map_err(|e| Fault::Io(format!("cannot drive the reset line: {e}")))?;
@@ -622,7 +613,8 @@ async fn mcu_reset(c: &Arc<Config>) -> Out {
     }
     c.bus.set("mcu/link", json!(answering));
     let mut out = json!({
-        "reset": true, "chip": chip_label, "line": line_no, "device": device,
+        "reset": true, "chip": line.chip, "line": line.offset,
+        "reset_by": if by_driver { "driver" } else { "iod" }, "device": device,
         "answering": answering,
     });
     if !answering {
