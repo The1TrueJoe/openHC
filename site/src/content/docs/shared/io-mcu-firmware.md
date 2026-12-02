@@ -295,6 +295,17 @@ openHC → stock over `RESET`, repeatedly. One write's first attempt got no ACK
 after the reset pulse and the second worked; the retry covers it. Writing
 stock's full 60 KB slot takes about 90 s (one `GET_STATUS` per 32-byte packet).
 
+Done on an EA-1 (TM4C, 2026-12-02): the image runs and the pin table applies
+(15 of 15); all five emitters take a send; `restore iomcu` writes Control4's 1.0.36
+back over `RESET`. The way back to openHC found the reset pulse too short: the
+TM4C bootloader ignores a knock sent less than about 210 ms after reset is
+released (0 of 6 at 200 ms, 6 of 6 at 210 ms or more, measured from user space),
+and the driver knocked at 200 ms, so all three tries failed. It now waits 500 ms.
+The EA-3's one missed first attempt was probably the same thing.
+
+Done on the HC-250 (LM3S, 2026-12-02): relay 1 switches and reads back, the
+contact reads, and all five emitters take a send.
+
 Accepted on the EA-3 without being exercised one by one, since the same image
 and pin table carry them: IR duty, channels gated together, the front blaster,
 the receiver capture on WT5CCP0, the combo-jack mode lines, the heartbeat,
@@ -305,13 +316,18 @@ Left:
 - The LM3S image on the HC-800, and the writer on its bootloader. (On the HC-250
   the writer and the image work: stock → openHC over the reset line, pin table
   26/26.)
-- The HC-250's IR out and receiver, and the relay heard switching.
+- IR out on the air and the receiver, on the EA-1 and the HC-250. No learner
+  is attached, and neither box's receiver picks up its own emitters or the
+  other box's. The HC-250's relay has not been heard switching.
+- Stock → openHC over the reset line on the EA-1, with the 500 ms wait.
 - The HC-800's IR out and receiver on PD4 (carrier or envelope), and its gates:
   polarity, and which line goes with which carrier (both inferred in the decode).
 - A write cut short by a power cut (the stub path).
 - `reset-gpios` on the HC-800: its reset line is a `gpio_ich` pin that ACPI cannot
   name, so stock there is replaced only by a part already in its bootloader;
   openHC-to-openHC works without a line.
-- `restore stock` end to end on each family (`restore iomcu` works on the EA-3).
+- `restore stock` end to end on each family (`restore iomcu` works on the EA-3
+  and the EA-1). On the HC-250 it ends in Control4's `restoresystem`, which
+  writes the NAND.
 
 The HC-800 sets `firmware-name` once its items are done.
