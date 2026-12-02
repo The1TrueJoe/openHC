@@ -1631,7 +1631,8 @@ static void ohc_pulse_reset(struct ohc_iomcu *mcu)
 	gpiod_set_value_cansleep(mcu->reset, 1);
 	msleep(20);
 	gpiod_set_value_cansleep(mcu->reset, 0);
-	msleep(200);
+	/* EA-1's TM4C bootloader misses a knock < ~210 ms after release */
+	msleep(500);
 }
 
 static const u8 ohc_boot_ack[] = { 0x00, OHC_BL_ACK };	/* TI bootloader ACK */
