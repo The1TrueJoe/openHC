@@ -237,8 +237,12 @@ The EA family opts in, in `ea.dtsi`; the HC-800 does not yet.
    address of exactly `0x1000`) and compares its version with what the part
    reported. Equal: nothing happens.
 3. It gets the part into its bootloader: openHC's firmware resets itself on `RESET`;
-   anything else needs `reset-gpios`. Stock with no reset line is left running, with
-   a warning.
+   anything else needs `reset-gpios`, or on ACPI a `_RST` method on the device,
+   which the driver runs through `device_reset_optional()`. The HC-800 has the
+   latter: its reset is ICH GPIO 33, and `reset-gpios` in `_DSD` can't name a
+   `gpio_ich` line whose node is in the device tree, so `ssdt-iomcu.asl`'s `_RST`
+   pulses `GP_LVL2` itself. Stock with no reset at all is left running, with a
+   warning.
 4. It writes through the TI serial bootloader (`DOWNLOAD`, `SEND_DATA` in 32-byte
    packets, `GET_STATUS` after each), confirmed against both stock bootloaders:
    `DOWNLOAD` erases page by page before it ACKs, it accepts only `0x1000` (or
@@ -311,23 +315,37 @@ and pin table carry them: IR duty, channels gated together, the front blaster,
 the receiver capture on WT5CCP0, the combo-jack mode lines, the heartbeat,
 contact polarity with the input shorted, and the user serial loopback.
 
+The LM3S image on the HC-800 (2026-12-02, a test kernel kexec'd on an
+openhc-debian box). The HC-800's reset is an ACPI `_RST` on the io-mcu device
+(below), and with it:
+
+- stock → openHC through `/sys/class/firmware/ohc-iomcu`: 8.7 KB in about 2 s,
+  pin table 32/32;
+- openHC → stock with `restore iomcu`, from the recovery archive on sda2, three
+  times;
+- a write cancelled part-way: the stub keeps the part in its bootloader (a
+  rebind reports "the bootloader answers but its application did not start"),
+  and the next boot with `firmware-name` writes openHC;
+- the boot-time loader over stock: openHC written 5 s after probe, 32/32;
+- relays 1–4 switch and read back, contacts read open, every emitter takes a
+  send.
+
+After a kexec the part ignores the first knock; the reset brings it back each
+time.
+
 Left:
 
-- The LM3S image on the HC-800, and the writer on its bootloader. (On the HC-250
-  the writer and the image work: stock → openHC over the reset line, pin table
-  26/26.)
-- IR out on the air and the receiver, on the EA-1 and the HC-250. No learner
-  is attached, and neither box's receiver picks up its own emitters or the
-  other box's. The HC-250's relay has not been heard switching.
+- IR out on the air and the receiver, on the EA-1, the HC-250 and the HC-800.
+  No learner is attached, and no box's receiver picks up its own emitters
+  (under stock or openHC on the HC-800) or another box's. The HC-250's and the
+  HC-800's relays have not been heard switching, nor an HC-800 contact closed.
 - Stock → openHC over the reset line on the EA-1, with the 500 ms wait.
-- The HC-800's IR out and receiver on PD4 (carrier or envelope), and its gates:
-  polarity, and which line goes with which carrier (both inferred in the decode).
-- A write cut short by a power cut (the stub path).
-- `reset-gpios` on the HC-800: its reset line is a `gpio_ich` pin that ACPI cannot
-  name, so stock there is replaced only by a part already in its bootloader;
-  openHC-to-openHC works without a line.
-- `restore stock` end to end on each family (`restore iomcu` works on the EA-3
-  and the EA-1). On the HC-250 it ends in Control4's `restoresystem`, which
-  writes the NAND.
+- The HC-800's receiver on PD4 (carrier or envelope), and its gates: polarity,
+  and which line goes with which carrier (both inferred in the decode).
+- A write cut short by a real power cut (a cancelled write is covered, on the
+  HC-800).
+- `restore stock` end to end on each family (`restore iomcu` works on the EA-3,
+  the EA-1 and the HC-800). On the HC-250 it ends in Control4's
+  `restoresystem`, which writes the NAND.
 
 The HC-800 sets `firmware-name` once its items are done.

@@ -70,7 +70,10 @@
 					/*  8 */ "", "", "", "", "", "", "wlan_disable", "lan_disable",
 					/* 16 */ "", "", "", "", "", "", "", "",
 					/* 24 */ "reset_button", "", "", "", "", "", "", "",
-					/* 32 */ "", "io_reset", "board_id0", "", "", "", "board_id1", "board_id2";
+					/* 32 */ "", "", "board_id0", "", "", "", "board_id1", "board_id2";
+				/* 33 is the IO microcontroller's reset (low = held).
+				 * Not named: the io-mcu device's ACPI _RST drives it
+				 * (board/hc800/acpi/ssdt-iomcu.asl). */
 
 				/* EM357: released, so it runs its application.
 				 * The BIOS leaves the line undriven, which holds

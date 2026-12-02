@@ -358,13 +358,15 @@ and libgpiod want:
 | `wlan_disable` | `wlan_disable` | 220 | **14** | out | 0 |
 | `lan_disable` | `lan_disable` | 221 | **15** | out | 0 |
 | `reset_button` | `reset` | 230 | **24** | in | 0 |
-| `io_reset` | `io_reset` | 239 | **33** | out | 1 (MCU released) |
+| — (IO-MCU reset) | `io_reset` | 239 | **33** | out | 1 (MCU released) |
 | `board_id0` | `board_id0` | 240 | **34** | in | 0 |
 | `board_id1` | `board_id1` | 244 | **38** | in | 0 |
 | `board_id2` | `board_id2` | 245 | **39** | in | 1 |
 
 **The lines are named by the board device tree** (`board/hc800/hc800.dts`,
-linked into the kernel by `BUILTIN_DTB`), so `gpiofind io_reset` works. The tree
+linked into the kernel by `BUILTIN_DTB`), so `gpiofind zigbee_reset` works. Offset
+33, the IO microcontroller's reset, is left unnamed: the io-mcu device's ACPI
+`_RST` drives it (`board/hc800/acpi/ssdt-iomcu.asl`), and nothing else should. The tree
 gives `gpio_ich` a node under the LPC bridge (00:1f.0); one small kernel patch
 (`patches/linux/0002`) gives `lpc_ich`'s GPIO cell the compatible that hands it
 that node. The sysfs numbers are an artefact of a dynamic base.

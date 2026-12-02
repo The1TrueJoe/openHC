@@ -91,8 +91,9 @@ ports USB/IP never offers (`OHC_USBIP_RESERVED`) and the video register set
 (`OHC_VIDEO_REGS`). Other lines come from the kernel:
 
 - **IO-MCU reset:** iod's `mcu.reset` takes the GPIO line the tree names
-  `io_reset`. Where the io-mcu node owns it as `reset-gpios`, iod only rebinds
-  and the driver pulses it.
+  `io_reset`. Where the io-mcu node owns it as `reset-gpios`, or no line is
+  named (the HC-800, whose ACPI `_RST` the driver runs), iod only rebinds and
+  the driver resets the part.
 - **HC-800 buses and cards:** S47video and `ohc-adv7513-audio` find the SMBus
   by its adapter name (`SMBus I801 adapter at …`); S46audio addresses the HDA
   card by its id, `Intel`.

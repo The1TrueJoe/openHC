@@ -562,16 +562,16 @@ async fn mcu_online(within: Duration) -> bool {
 ///
 /// The line is the one the DT names `io_reset`. Where the io-mcu node takes it
 /// as `reset-gpios` the driver pulses it on bind if the part is silent, so iod
-/// only rebinds. Otherwise (the HC-800) iod claims it once and keeps it:
-/// released, the line could fall back to holding the part in reset.
+/// only rebinds; the same where no line is named (the HC-800, whose ACPI _RST
+/// the driver calls). Otherwise iod claims it once and keeps it: released, the
+/// line could fall back to holding the part in reset.
 async fn mcu_reset(c: &Arc<Config>) -> Out {
-    let line = crate::gpio::find_line("io_reset")
-        .map_err(|_| Fault::NoSuch("this board names no io_reset line".into()))?;
+    let line = crate::gpio::find_line("io_reset").ok();
     let device = mcu_device()
         .ok_or_else(|| Fault::NoSuch("no IO microcontroller device under /sys/bus/serial".into()))?;
-    let by_driver = line.kernel_owned;
+    let by_driver = line.as_ref().is_none_or(|l| l.kernel_owned);
 
-    if !by_driver {
+    if let (false, Some(line)) = (by_driver, &line) {
         let mut held = c.io_reset.lock().unwrap();
         if held.is_none() {
             *held = Some(
@@ -613,7 +613,9 @@ async fn mcu_reset(c: &Arc<Config>) -> Out {
     }
     c.bus.set("mcu/link", json!(answering));
     let mut out = json!({
-        "reset": true, "chip": line.chip, "line": line.offset,
+        "reset": true,
+        "chip": line.as_ref().map(|l| l.chip.clone()),
+        "line": line.as_ref().map(|l| l.offset),
         "reset_by": if by_driver { "driver" } else { "iod" }, "device": device,
         "answering": answering,
     });

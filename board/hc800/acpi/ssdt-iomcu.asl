@@ -26,6 +26,7 @@
 DefinitionBlock ("", "SSDT", 2, "OPENHC", "IOMCU", 0x00000001)
 {
     External (\_SB.PCI0.SBRG.UAR4, DeviceObj)
+    External (\GPBS, IntObj)
 
     Scope (\_SB.PCI0.SBRG.UAR4)
     {
@@ -40,6 +41,27 @@ DefinitionBlock ("", "SSDT", 2, "OPENHC", "IOMCU", 0x00000001)
                     0x0010, 0x0010, "\\_SB.PCI0.SBRG.UAR4",
                     0x00, ResourceConsumer, , Exclusive, )
             })
+            /*
+             * The part's reset is ICH GPIO 33, active low, which the BIOS
+             * leaves an output driven high. A _DSD reset-gpios can't name it:
+             * gpio_ich has no ACPI node here (its node is in the board device
+             * tree), so the driver calls device_reset() and this pulses the
+             * line. GP_LVL2 is GPIOBASE (\GPBS, the DSDT's) + 0x38, bit 1.
+             * The region lives only while the method runs, so lpc_ich sees no
+             * ACPI claim on the bank at boot and keeps its other lines.
+             */
+            Method (_RST, 0, Serialized)
+            {
+                OperationRegion (GPL2, SystemIO, \GPBS + 0x38, 0x04)
+                Field (GPL2, DWordAcc, NoLock, Preserve)
+                {
+                        ,   1,
+                    IORS,   1
+                }
+                IORS = Zero
+                Sleep (20)
+                IORS = One
+            }
             /*
              * Settled on a live unit (docs: hc800, IO): 115200; six rear IR
              * jacks plus the front blaster on IROUT_SEND bit 6; the front

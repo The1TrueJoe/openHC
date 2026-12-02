@@ -83,8 +83,10 @@ pub fn restore_from_archive(spec: &str) -> Result<String, String> {
     std::fs::create_dir_all(&mnt)
         .and_then(|_| std::fs::create_dir_all(&out))
         .map_err(|e| format!("{WORK}: {e}"))?;
+    // noload: Control4's partition is left needing journal recovery, and a
+    // plain read-only mount replays it, writing to the recovery partition.
     if !Command::new("mount")
-        .args(["-o", "ro", dev])
+        .args(["-o", "ro,noload", dev])
         .arg(&mnt)
         .status()
         .is_ok_and(|s| s.success())
