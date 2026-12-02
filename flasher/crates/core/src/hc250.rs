@@ -24,6 +24,11 @@ pub const BOOT_ENV_SH: &str = "ohc-boot-env.sh";
 
 /// Where the image goes and what the SD partitions are called.
 pub const SD_IMAGE: &str = "openhc.img";
+/// The image an update replaced; bootohc's third try boots it.
+pub const SD_PREV: &str = "openhc.prev";
+/// A previous image that failed: what S95ohcboot renames openhc.img to after
+/// openhc.prev came up.
+pub const SD_BAD: &str = "openhc.bad";
 pub const BOOT_LABEL: &str = "OHCBOOT";
 pub const DATA_LABEL: &str = "ohcdata";
 

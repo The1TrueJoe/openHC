@@ -473,8 +473,17 @@ filled within minutes. The HC-250 fragment turns it off.
 
 `updated` writes the bundle's `openhc-hc250-kernel.img` to `openhc.img` on the
 OHCBOOT partition, beside the old one and renamed over it, after the same uImage
-check the flasher makes. The download lands on `/data`, so on the SD. A new image
-that fails three boots falls back to stock, as after any install.
+check the flasher makes. The download lands on `/data`, so on the SD. The image
+it replaces stays as `openhc.prev` (`ohc-sd-install install` keeps one the same
+way); the partition holds two with room to spare.
+
+A new image gets two tries. U-Boot's third try boots `openhc.prev`, passing
+`ohc.image=openhc.prev`; if that one comes up, `S95ohcboot` renames the failed
+image to `openhc.bad` and makes `openhc.prev` the `openhc.img` again. If the
+third try fails too, the box boots stock. The third-try step is part of
+`bootohc`, so a box installed before it needs `ohc-boot-env.sh install` run
+again on stock to get it; until then it goes straight to stock after three
+failed boots, as before.
 
 ## Kernel patches
 

@@ -5,7 +5,8 @@
 # (0->1->2->3, written before booting us) and boot stock (bootnand) at 3. So a
 # kernel that panics (panic=10), hangs (the watchdog U-Boot arms) or comes up
 # deaf three times in a row lands the box back on stock Control4 with nobody
-# touching it. This script is the other half: once the uplink has carrier and an
+# touching it; the third try is openhc.prev, the image an update replaced, when
+# there is one. This script is the other half: once the uplink has carrier and an
 # address, it zeroes the count. The EEPROM, not U-Boot's env: mainline's NAND ECC
 # layout is not Control4's, so openHC never writes the NAND.
 #
@@ -36,6 +37,21 @@ zero() {
         && logger -t ohcboot "EEPROM byte $1: $v -> 0"
 }
 
+# U-Boot's third try booted openhc.prev (ohc.image=) and it came up: it is
+# openhc.img again, and the image that failed stays as openhc.bad.
+promote() {
+    grep -qw ohc.image=openhc.prev /proc/cmdline || return 0
+    m=/run/ohcboot; mkdir -p "$m"
+    mount -t vfat LABEL=OHCBOOT "$m" || return 0
+    if [ -f "$m/openhc.prev" ]; then
+        rm -f "$m/openhc.bad"
+        [ -f "$m/openhc.img" ] && mv "$m/openhc.img" "$m/openhc.bad"
+        mv "$m/openhc.prev" "$m/openhc.img" && sync
+        logger -t ohcboot "openhc.img failed twice; the previous image is openhc.img again"
+    fi
+    umount "$m"
+}
+
 confirm() {
     t=0
     while [ "$t" -lt "$LIMIT" ]; do
@@ -45,6 +61,7 @@ confirm() {
             zero 0; zero 1; zero 2
             zero "$TRY"
             logger -t ohcboot "boot confirmed"
+            promote
             return 0
         fi
         sleep 5; t=$((t + 5))

@@ -59,9 +59,10 @@ fn replace(dst: &Path, data: &[u8]) -> Result<(), String> {
 }
 
 /// The HC-250 (SD install): replace `openhc.img` on the SD's OHCBOOT partition,
-/// which U-Boot's bootohc loads. Nothing else is touched, the NAND least of all.
-/// An image that fails to come up three times lands the box on stock (the EEPROM
-/// try count), as after any install.
+/// which U-Boot's bootohc loads, keeping the old one as `openhc.prev`. Nothing
+/// else is touched, the NAND least of all. An image that fails twice gets its
+/// third try from `openhc.prev`; after that the box lands on stock (the EEPROM
+/// try count).
 fn hc250(bundle: &Path) -> Result<(), String> {
     let mut z = zip::ZipArchive::new(File::open(bundle).map_err(|e| format!("{}: {e}", bundle.display()))?)
         .map_err(|e| format!("not a zip: {e}"))?;
@@ -75,10 +76,28 @@ fn hc250(bundle: &Path) -> Result<(), String> {
     if !st.success() {
         return Err(format!("cannot mount {label}: is openHC installed on the SD?"));
     }
-    let r = replace(&mnt.join(h250::SD_IMAGE), &img);
+    let r = rotate(&mnt, &img);
     let _ = Command::new("sync").status();
     let _ = Command::new("umount").arg(&mnt).status();
     r
+}
+
+/// New image in as openhc.img, the running one kept as openhc.prev. Written
+/// beside them first, so a cut leaves both old files whole.
+fn rotate(dir: &Path, img: &[u8]) -> Result<(), String> {
+    let cur = dir.join(h250::SD_IMAGE);
+    let prev = dir.join(h250::SD_PREV);
+    for f in [h250::SD_BAD, h250::SD_PREV] {
+        let _ = std::fs::remove_file(dir.join(f));
+    }
+    let tmp = cur.with_extension("new");
+    let mut f = File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    f.write_all(img).and_then(|_| f.sync_all()).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    drop(f);
+    if cur.exists() {
+        std::fs::rename(&cur, &prev).map_err(|e| format!("{}: {e}", prev.display()))?;
+    }
+    std::fs::rename(&tmp, &cur).map_err(|e| format!("{}: {e}", cur.display()))
 }
 
 /// The HC-800: replace the kernel and initramfs on the kernel partition (sda3),
@@ -117,6 +136,22 @@ fn hc800(bundle: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hc250_keeps_the_previous_image() {
+        let d = std::env::temp_dir().join(format!("ohc-rotate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        rotate(&d, b"one").unwrap();
+        assert!(!d.join(h250::SD_PREV).exists());
+        std::fs::write(d.join(h250::SD_BAD), b"bad").unwrap();
+        rotate(&d, b"two").unwrap();
+        rotate(&d, b"three").unwrap();
+        assert_eq!(std::fs::read(d.join(h250::SD_IMAGE)).unwrap(), b"three");
+        assert_eq!(std::fs::read(d.join(h250::SD_PREV)).unwrap(), b"two");
+        assert!(!d.join(h250::SD_BAD).exists() && !d.join("openhc.new").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
     #[test]
     fn recognises_the_images() {
         let mut k = vec![0u8; 0x300];
