@@ -53,6 +53,11 @@ pub fn looks_like_bzimage(b: &[u8]) -> bool {
 pub fn looks_like_gzip(b: &[u8]) -> bool {
     b.len() > 2 && b[0] == 0x1f && b[1] == 0x8b
 }
+/// The HC-800's initramfs: gzip, or (with the ACPI tables cpio in front, as
+/// openHC and openhc-debian build it) a cpio newc archive first.
+pub fn looks_like_initramfs(b: &[u8]) -> bool {
+    looks_like_gzip(b) || b.starts_with(b"070701") || b.starts_with(b"070702")
+}
 
 /// Write `data` beside `dst` and rename it over, so a power cut leaves either
 /// file whole, then check the size.
@@ -101,8 +106,8 @@ fn hc800(bundle: &Path) -> Result<(), String> {
         .map_err(|e| format!("not a zip: {e}"))?;
     let kernel = read_one(&mut z, &["openhc-hc800-kernel.img", "bzImage"])?;
     let initrd = read_one(&mut z, &["openhc-initrd.gz", "rootfs.cpio.gz"])?;
-    if !looks_like_gzip(&initrd) {
-        return Err("the bundle's initramfs is not gzip".into());
+    if !looks_like_initramfs(&initrd) {
+        return Err("the bundle's initramfs is neither gzip nor cpio".into());
     }
     write_kernel_part(&kernel, &initrd)
 }
@@ -181,8 +186,8 @@ pub fn hc800_debian<R: Read>(src: &mut R) -> Result<(), String> {
         if !got_root {
             return Err(format!("the image has no {}", hc::ROOT_IMAGE));
         }
-        if !looks_like_gzip(&loader) {
-            return Err("the image's loader is not gzip".into());
+        if !looks_like_initramfs(&loader) {
+            return Err("the image's loader is neither gzip nor cpio".into());
         }
         // At the next boot the loader unpacks the .gz over the old root.
         let isize = gzip_isize_of(&part)?;
@@ -253,6 +258,8 @@ mod tests {
         assert!(!looks_like_bzimage(&[0u8; 0x300]));
         assert!(looks_like_gzip(&[0x1f, 0x8b, 8]));
         assert!(!looks_like_gzip(b"PK"));
+        assert!(looks_like_initramfs(b"070701000000") && looks_like_initramfs(&[0x1f, 0x8b, 8]));
+        assert!(!looks_like_initramfs(b"PK\x03\x04"));
         assert!(supported("hc800", false) && supported("hc250", false) && !supported("ca1", false));
         assert!(supported("hc800", true) && !supported("ea3-v1", true) && !supported("hc250", true));
     }
