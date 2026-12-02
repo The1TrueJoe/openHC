@@ -1610,7 +1610,9 @@ impl App {
                         }
                         v
                     } else if hc {
-                        let initrd = rel.has("rootfs.cpio.gz") || rel.has("openhc-initrd.gz");
+                        let initrd = rel.has("rootfs.cpio.gz")
+                        || rel.has("openhc-initrd.gz")
+                        || (rel.has(ohc_flash_core::hc800::LOADER_IMAGE) && rel.has(ohc_flash_core::hc800::ROOT_IMAGE));
                         image::hc_problems(head, klen, initrd)
                     } else {
                         image::ea_problems(head, klen, rel.has("rootfs.ext2"), true)

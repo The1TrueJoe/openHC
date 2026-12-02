@@ -338,7 +338,9 @@ fn validate(rest: &[String]) -> bool {
             }
             let (probs, note) = match family {
                 Some(board::Family::Hc) => {
-                    let initrd = rel.has("rootfs.cpio.gz") || rel.has("openhc-initrd.gz");
+                    let initrd = rel.has("rootfs.cpio.gz")
+                        || rel.has("openhc-initrd.gz")
+                        || (rel.has(ohc_flash_core::hc800::LOADER_IMAGE) && rel.has(ohc_flash_core::hc800::ROOT_IMAGE));
                     (
                         image::hc_problems(head.as_deref(), klen, initrd),
                         "initramfs present, no size ceiling on this board".to_string(),

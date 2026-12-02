@@ -25,18 +25,35 @@ const STAGE: &str = "/mnt/ohc-stage";
 /// (~1.5 MB) plus slack.
 const STAGE_SLACK_MB: usize = 16;
 
+/// How long the first boot of openhc-debian may take to answer SSH: the loader
+/// unpacks the root (~2 GB) before anything starts.
+const DEBIAN_FIRST_BOOT_SECS: u64 = 900;
+
 /// Pull the kernel and initramfs out of a release, accepting either the raw
 /// Buildroot names or the bundle's prefixed ones — the CI zip carries both.
+/// openhc-debian's image carries its loader instead, which only makes sense
+/// with its root beside it.
 fn images(rel: &Release) -> Result<(&[u8], &[u8])> {
     let kernel = rel
         .get("openhc-hc800-kernel.img")
         .or_else(|| rel.get("bzImage"))
         .context("release has no bzImage")?;
+    if let Some(loader) = rel.get(hc::LOADER_IMAGE) {
+        if !is_debian(rel) {
+            bail!("release has {} but no {}", hc::LOADER_IMAGE, hc::ROOT_IMAGE);
+        }
+        return Ok((kernel, loader));
+    }
     let initrd = rel
         .get("openhc-initrd.gz")
         .or_else(|| rel.get("rootfs.cpio.gz"))
         .context("release has no rootfs.cpio.gz")?;
     Ok((kernel, initrd))
+}
+
+/// openhc-debian's image: a Debian root that goes on disk, beside Control4's.
+fn is_debian(rel: &Release) -> bool {
+    rel.has(hc::ROOT_IMAGE)
 }
 
 /// Push both images to `$STAGE`, returning their remote paths.
@@ -130,6 +147,9 @@ fn netconsole_arg(ssh: &Ssh, ip: &str, port: u16, uplink: &str) -> Option<String
 /// kernel bringing up the NIC is the only part of this that a serial cable can
 /// see and SSH cannot.
 pub fn kexec(ssh: &Ssh, rel: &Release, netconsole: Option<(&str, u16)>, p: &Progress) -> Result<()> {
+    if is_debian(rel) {
+        bail!("openhc-debian's root lives on disk, so it cannot run from RAM: install it with --method grub");
+    }
     let (kp, ip) = stage(ssh, rel, p)?;
 
     // The vendor image's kernel is CONFIG_KEXEC=y but Control4 never shipped
@@ -210,9 +230,15 @@ pub fn kexec(ssh: &Ssh, rel: &Release, netconsole: Option<(&str, u16)>, p: &Prog
 
 /// The persistent install. This is the only flow in the tool that writes the
 /// bootloader partition, so it checks before it does and reads back after.
+///
+/// openhc-debian's image also puts its root on the stock root partition
+/// ([`write_root`]) first, and is always installed boot-once to begin with: the
+/// box reboots into it, and only once it answers here does `boot_once: false`
+/// make it the default. A first boot that never comes up returns to Control4
+/// on the next reset (its first-boot guard does that reset itself).
 pub fn install_grub(ssh: &Ssh, rel: &Release, boot_once: bool, p: &Progress) -> Result<()> {
     let (kernel, initrd) = images(rel)?;
-    let gm = "/mnt/ohc-grub";
+    let debian = write_root(ssh, rel, p)?;
     let km = "/mnt/ohc-kernel";
 
     // --- the kernel partition: files only, nothing raw ----------------------
@@ -266,6 +292,127 @@ pub fn install_grub(ssh: &Ssh, rel: &Release, boot_once: bool, p: &Progress) -> 
         p.emit(Event::detail(format!("{f}: {got} bytes")));
     }
     ssh.run(&format!("sync; umount {km}"), true).map_err(|e| anyhow::anyhow!("{e}"))?;
+
+    write_menu(ssh, boot_once || debian, p)?;
+    if !debian {
+        return Ok(());
+    }
+
+    // --- openhc-debian: its first boot, then make it the default -------------
+    let mac = ssh
+        .run("cat /sys/class/net/eth0/address", false)
+        .ok()
+        .map(|m| m.trim().to_string())
+        .filter(|m| m.len() == 17);
+    p.emit(Event::step(
+        "rebooting into openhc-debian: its first boot unpacks the root, allow 5-10 minutes".into(),
+    ));
+    let _ = ssh.run("sync; reboot", false);
+    let Some((ip, box_)) = crate::control4::find_again(&ssh.host, mac.as_deref(), DEBIAN_FIRST_BOOT_SECS, p) else {
+        bail!(
+            "openhc-debian did not come up within {} minutes. Its first boot is a one-off:              the box returns to Control4 on its own if the boot fails, or after a power cycle",
+            DEBIAN_FIRST_BOOT_SECS / 60
+        );
+    };
+    if !box_.test("-d /mnt/ohc-host") {
+        bail!("{ip} came back, but not on openhc-debian's root (no /mnt/ohc-host); left boot-once");
+    }
+    p.emit(Event::observed(format!("openhc-debian is up at {ip}")));
+    if !boot_once {
+        write_menu(&box_, false, p)?;
+    }
+    Ok(())
+}
+
+/// Put openhc-debian's root on the stock root partition, as [`hc::ROOT_GZ`] for
+/// the loader to unpack at the next boot. A release without one (plain openHC)
+/// removes any root a Debian install left there instead, since nothing boots
+/// it any more. Returns whether the release is openhc-debian's.
+///
+/// The `.gz` is written under a temporary name and renamed once its length is
+/// checked, so the loader never sees half of one. The running system's own
+/// root (on openhc-debian, [`hc::ROOT_FILE`]) is never written here.
+fn write_root(ssh: &Ssh, rel: &Release, p: &Progress) -> Result<bool> {
+    let vm = "/mnt/ohc-root";
+    let (gz_path, root_path) = (format!("{vm}{}", hc::ROOT_GZ), format!("{vm}{}", hc::ROOT_FILE));
+    let size = |path: &str| -> u64 {
+        ssh.run(&format!("cat {path} 2>/dev/null | wc -c"), false)
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .unwrap_or(0)
+    };
+    let Some(gz) = rel.get(hc::ROOT_IMAGE) else {
+        // Plain openHC. Only mount to look if there could be something there.
+        let had = ssh
+            .run(
+                &format!(
+                    "mkdir -p {vm} && mount {part} {vm} || exit 0;                      ls {root_path} {gz_path} 2>/dev/null; rm -f {root_path} {gz_path} {gz_path}.part; sync; umount {vm}",
+                    part = hc::VENDOR_ROOT_PART
+                ),
+                false,
+            )
+            .unwrap_or_default();
+        if !had.trim().is_empty() {
+            p.emit(Event::detail("removed openhc-debian's root from the stock root partition".into()));
+        }
+        return Ok(false);
+    };
+    let isize = hc::gzip_isize(gz).context("the release's Debian root is not a gzip file")?;
+
+    p.emit(Event::step(format!("mounting {} for the Debian root", hc::VENDOR_ROOT_PART)));
+    ssh.run(&format!("mkdir -p {vm} && mount {} {vm}", hc::VENDOR_ROOT_PART), true)
+        .map_err(|e| anyhow::anyhow!("cannot mount {}: {e}", hc::VENDOR_ROOT_PART))?;
+    let umount = || {
+        let _ = ssh.run(&format!("sync; umount {vm}"), false);
+    };
+    // At the next boot the .gz and the unpacked root sit side by side, the
+    // old root (overwritten) and any earlier .gz (replaced) aside.
+    let free: u64 = ssh
+        .run(&format!("df -k {vm} | awk 'NR==2 {{print $4}}'"), true)
+        .map_err(|e| anyhow::anyhow!("{e}"))?
+        .trim()
+        .parse()
+        .unwrap_or(0);
+    let reused = (size(&gz_path) + size(&root_path)) / 1024;
+    let need = (gz.len() as u64 + isize) / 1024 + 64 * 1024;
+    if free + reused < need {
+        umount();
+        bail!(
+            "{} has {} MB free (+{} MB of an earlier Debian root), the Debian root needs {} MB",
+            hc::VENDOR_ROOT_PART,
+            free / 1024,
+            reused / 1024,
+            need / 1024
+        );
+    }
+    p.emit(Event::step(format!(
+        "writing the Debian root ({} MB, {} MB unpacked at the next boot)",
+        gz.len() / 1_048_576,
+        isize / 1_048_576
+    )));
+    if let Err(e) = ssh.put_stream(gz, &format!("cat > {gz_path}.part")) {
+        let _ = ssh.run(&format!("rm -f {gz_path}.part"), false);
+        umount();
+        bail!("writing {gz_path}.part: {e}");
+    }
+    let got = size(&format!("{gz_path}.part"));
+    if got != gz.len() as u64 {
+        let _ = ssh.run(&format!("rm -f {gz_path}.part"), false);
+        umount();
+        bail!("{}: wrote {got} bytes, expected {}", hc::ROOT_GZ, gz.len());
+    }
+    ssh.run(&format!("mv -f {gz_path}.part {gz_path} && sync"), true).map_err(|e| {
+        umount();
+        anyhow::anyhow!("{e}")
+    })?;
+    p.emit(Event::detail(format!("{}: {got} bytes", hc::ROOT_GZ)));
+    umount();
+    Ok(true)
+}
+
+/// Rewrite `menu.lst` with the openHC entry, boot-once or as the default.
+fn write_menu(ssh: &Ssh, boot_once: bool, p: &Progress) -> Result<()> {
+    let gm = "/mnt/ohc-grub";
 
     // --- the bootloader partition: the part worth being careful about -------
     p.emit(Event::step(format!("mounting {} ({})", hc::GRUB_PART, hc::GRUB_LABEL)));
@@ -709,6 +856,25 @@ pub fn uninstall(ssh: &Ssh, p: &Progress) -> Result<()> {
         false,
     );
 
+    // openhc-debian's root, if it was installed: Control4's own root is the
+    // partition it sat on.
+    let vm = "/mnt/ohc-root";
+    let gone = ssh
+        .run(
+            &format!(
+                "mkdir -p {vm} && mount {part} {vm} || exit 0; ls {vm}{r} {vm}{g} 2>/dev/null; \
+                 rm -f {vm}{r} {vm}{g} {vm}{g}.part; sync; umount {vm}",
+                part = hc::VENDOR_ROOT_PART,
+                r = hc::ROOT_FILE,
+                g = hc::ROOT_GZ
+            ),
+            false,
+        )
+        .unwrap_or_default();
+    if !gone.trim().is_empty() {
+        p.emit(Event::step("removed openhc-debian's root from the stock root partition".into()));
+    }
+
     // Stock is only healthy if its root has the /tmp mount point.
     vendor_tmp(ssh, p);
     p.emit(Event::resolved(
@@ -768,5 +934,34 @@ fn vendor_tmp(ssh: &Ssh, p: &Progress) {
         p.emit(Event::step(format!("stock /tmp was {was}; set to {mode}")));
     } else {
         p.emit(Event::detail(format!("stock /tmp present, mode {mode}")));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release(names: &[&str]) -> Release {
+        let dir = std::env::temp_dir().join(format!("ohc-hc800-test-{}", names.join("+")));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in names {
+            std::fs::write(dir.join(n), n.as_bytes()).unwrap();
+        }
+        let r = Release::open(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        r
+    }
+
+    #[test]
+    fn the_debian_image_boots_its_loader_and_needs_its_root() {
+        let deb = release(&["openhc-hc800-kernel.img", hc::LOADER_IMAGE, hc::ROOT_IMAGE]);
+        assert!(is_debian(&deb));
+        assert_eq!(images(&deb).unwrap().1, hc::LOADER_IMAGE.as_bytes());
+        // A loader with no root would boot nothing.
+        assert!(images(&release(&["openhc-hc800-kernel.img", hc::LOADER_IMAGE])).is_err());
+        let plain = release(&["openhc-hc800-kernel.img", "openhc-initrd.gz"]);
+        assert!(!is_debian(&plain));
+        assert_eq!(images(&plain).unwrap().1, b"openhc-initrd.gz");
     }
 }
