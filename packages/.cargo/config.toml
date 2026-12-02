@@ -32,3 +32,9 @@ rustflags = ["-C", "target-feature=+crt-static", "-C", "target-cpu=arm926ej-s"]
 [target.x86_64-unknown-linux-musl]
 linker = "rust-lld"
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# ring's C shims, for every x86_64 box (HC-800 D525, EA CE53xx: Bonnell, no
+# AVX). Without it the runner's GCC put AVX in ring's x25519 and updated died
+# with SIGILL on its first HTTPS request (HC-800, 2026-12-02).
+[env]
+CFLAGS_x86_64_unknown_linux_musl = "-march=bonnell"
