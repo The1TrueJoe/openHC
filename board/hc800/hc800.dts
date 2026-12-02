@@ -71,6 +71,16 @@
 					/* 16 */ "", "", "", "", "", "", "", "",
 					/* 24 */ "reset_button", "", "", "", "", "", "", "",
 					/* 32 */ "", "io_reset", "board_id0", "", "", "", "board_id1", "board_id2";
+
+				/* EM357: released, so it runs its application.
+				 * The BIOS leaves the line undriven, which holds
+				 * the radio in reset. */
+				zigbee-reset-hog {
+					gpio-hog;
+					gpios = <0 GPIO_ACTIVE_HIGH>;
+					output-high;
+					line-name = "zigbee_reset";
+				};
 			};
 		};
 	};
