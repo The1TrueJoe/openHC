@@ -194,7 +194,7 @@ enables, straps, the setup button — is named on both x86 families:
 
 | board | lines | state |
 |---|---|---|
-| HC-800 | `zigbee_reset`, `io_reset`, `wlan_disable`, `lan_disable`, `id_button`, `reset_button`, `board_id0..2` | **named**: `gpio-line-names` in the board device tree |
+| HC-800 | `zigbee_reset`, `wlan_disable`, `lan_disable`, `id_button`, `reset_button`, `board_id0..2` | **named**: `gpio-line-names` in the board device tree |
 | EA1 / EA3 | `dsp_reset`, `codec_reset`, `io_reset`, `zigbee_reset`, `usb_2_serial_reset`, `id_button`, `board_id0..5`, … | **named**: `gpio-line-names` in the board device tree |
 
 The EA lines used to look named and not be. The old `gpio-ea-board.c` called
