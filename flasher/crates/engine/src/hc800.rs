@@ -20,6 +20,8 @@ use crate::release::Release;
 /// past that (13.8 MB kernel + 29.7 MB initramfs once zigbee2mqtt's Node.js
 /// runtime landed), at which point the old staging failed with a short write.
 const STAGE: &str = "/mnt/ohc-stage";
+/// Where openhc-debian keeps the stock root partition its root file lives on.
+const HOST: &str = "/mnt/ohc-host";
 
 /// Headroom on top of the images when sizing [`STAGE`]: the pushed kexec
 /// (~1.5 MB) plus slack.
@@ -314,7 +316,7 @@ pub fn install_grub(ssh: &Ssh, rel: &Release, boot_once: bool, p: &Progress) -> 
             DEBIAN_FIRST_BOOT_SECS / 60
         );
     };
-    if !box_.test("-d /mnt/ohc-host") {
+    if !box_.test(&format!("-d {HOST}")) {
         bail!("{ip} came back, but not on openhc-debian's root (no /mnt/ohc-host); left boot-once");
     }
     p.emit(Event::observed(format!("openhc-debian is up at {ip}")));
@@ -333,7 +335,16 @@ pub fn install_grub(ssh: &Ssh, rel: &Release, boot_once: bool, p: &Progress) -> 
 /// checked, so the loader never sees half of one. The running system's own
 /// root (on openhc-debian, [`hc::ROOT_FILE`]) is never written here.
 fn write_root(ssh: &Ssh, rel: &Release, p: &Progress) -> Result<bool> {
-    let vm = "/mnt/ohc-root";
+    // On openhc-debian the partition is already mounted (its root is a file on
+    // it): use that mount, and never unmount it. A second mount fails when the
+    // first used another type (an older loader's ext4 for the ext3 partition).
+    let host = ssh.run(&format!("mountpoint -q {HOST} && echo y"), false).unwrap_or_default().trim() == "y";
+    let vm = if host { HOST } else { "/mnt/ohc-root" };
+    let (mount, umount_cmd) = if host {
+        (String::from(":"), String::from("sync"))
+    } else {
+        (format!("mkdir -p {vm} && mount {} {vm}", hc::VENDOR_ROOT_PART), format!("sync; umount {vm}"))
+    };
     let (gz_path, root_path) = (format!("{vm}{}", hc::ROOT_GZ), format!("{vm}{}", hc::ROOT_FILE));
     let size = |path: &str| -> u64 {
         ssh.run(&format!("cat {path} 2>/dev/null | wc -c"), false)
@@ -346,8 +357,7 @@ fn write_root(ssh: &Ssh, rel: &Release, p: &Progress) -> Result<bool> {
         let had = ssh
             .run(
                 &format!(
-                    "mkdir -p {vm} && mount {part} {vm} || exit 0;                      ls {root_path} {gz_path} 2>/dev/null; rm -f {root_path} {gz_path} {gz_path}.part; sync; umount {vm}",
-                    part = hc::VENDOR_ROOT_PART
+                    "{mount} || exit 0; ls {root_path} {gz_path} 2>/dev/null; rm -f {root_path} {gz_path} {gz_path}.part; {umount_cmd}"
                 ),
                 false,
             )
@@ -360,10 +370,9 @@ fn write_root(ssh: &Ssh, rel: &Release, p: &Progress) -> Result<bool> {
     let isize = hc::gzip_isize(gz).context("the release's Debian root is not a gzip file")?;
 
     p.emit(Event::step(format!("mounting {} for the Debian root", hc::VENDOR_ROOT_PART)));
-    ssh.run(&format!("mkdir -p {vm} && mount {} {vm}", hc::VENDOR_ROOT_PART), true)
-        .map_err(|e| anyhow::anyhow!("cannot mount {}: {e}", hc::VENDOR_ROOT_PART))?;
+    ssh.run(&mount, true).map_err(|e| anyhow::anyhow!("cannot mount {}: {e}", hc::VENDOR_ROOT_PART))?;
     let umount = || {
-        let _ = ssh.run(&format!("sync; umount {vm}"), false);
+        let _ = ssh.run(&umount_cmd, false);
     };
     // At the next boot the .gz and the unpacked root sit side by side, the
     // old root (overwritten) and any earlier .gz (replaced) aside.
