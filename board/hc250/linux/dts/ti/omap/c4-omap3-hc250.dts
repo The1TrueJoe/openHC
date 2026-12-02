@@ -150,6 +150,15 @@
 		enable-active-high;
 		regulator-always-on;
 	};
+
+	/*
+	 * MADC ADCIN12 = VBAT, the TPS65950's 3.3 V main supply: the one input with a
+	 * known meaning. Channel map: hc250 bring-up doc, "MADC".
+	 */
+	iio-hwmon-vbat {
+		compatible = "iio-hwmon";
+		io-channels = <&twl_madc 12>;
+	};
 };
 
 &gpio1 {
