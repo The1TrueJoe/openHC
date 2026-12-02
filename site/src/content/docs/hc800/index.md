@@ -334,13 +334,14 @@ serdev child of ttyS3, which keeps its IRQ 10. So ttyS3 has no `/dev` node of
 its own, and the relays, contacts and IR appear as a gpiochip and lirc devices
 with nothing in userspace attaching them. See [IO as GPIO](/shared/io-as-gpio/).
 
-The relay and contact counts agree with the decoded TM4C profile table, which
-predicts **4 + 4** for the nine-output blocks. **The IR count doesn't:** the
-IO-MCU page reads the HC800 image as using TIMER0–3 and infers four IR channels.
-Six jacks and four timers aren't incompatible — every Stellaris GPTM has two CCP
-outputs, so TIMER0–3 can carry up to eight channels, but the four-channel figure
-was inferred from timer count rather than from a pin table the way the EA numbers
-were. **Neither number is firmware-confirmed for this board.**
+The table also names openHC's LM3S1162 image (`firmware-name`), so the driver
+writes it over Control4's at boot, resetting the part through the device's ACPI
+`_RST`. `restore` puts Control4's 03.26.15 back. See
+[the IO-MCU firmware](/shared/io-mcu-firmware/).
+
+The counts and pins come from the decoded stock config block 2
+([pin maps](/shared/io-mcu-pinmap/)): six IR jacks and the front blaster on two
+shared PWM carriers, four relays, four contacts.
 
 The MCU's reset line is a host GPIO, so it can be held in reset or reflashed
 without opening the case.

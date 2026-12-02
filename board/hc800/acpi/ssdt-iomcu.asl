@@ -80,6 +80,9 @@ DefinitionBlock ("", "SSDT", 2, "OPENHC", "IOMCU", 0x00000001)
                     Package () { "compatible", Package () {
                         "control4,lm3s1162-io-mcu", "control4,io-mcu" } },
                     Package () { "current-speed", 115200 },
+                    /* openHC's image, written at boot when the part runs another;
+                     * restore puts Control4's back. */
+                    Package () { "firmware-name", "openhc/io-mcu-lm3s1162.bin" },
                     Package () { "control4,ir-carriers", Package () { 3, 1, 5, 3 } },
                     Package () { "control4,ir-gates-active-low", 1 },
                     Package () { "control4,hold-low-pins", Package () {
