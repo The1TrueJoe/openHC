@@ -231,6 +231,15 @@ installed): the download and write took ~8 min while HA ran. The unpack at
 boot took ~6 min. The add-on re-add took ~6 min. The Zigbee bridge resumed
 its network (channel 15). All four AirPlay endpoints came back.
 
+The end-to-end run (2026-12-03) installed openhc-debian bf93bda, the first
+build with this `updated`, `image_version=` and the growroot fix. The
+download and write took ~2 min with the box idle. The unpack and HA re-add
+together took ~12 min. `current` then read `bf93bda`. growroot had grown the
+root by 830 MB: it counts what `/data` holds towards the 2.5 GB it keeps
+free. Before that fix a replaced root stayed at 1.7 GB, and the HA re-add
+filled it. A plain reboot after that brought back HA, MA, Zigbee (channel 15)
+and AirPlay within 90 s.
+
 ## Serial: five 8250 UARTs in the ISA range
 
 ```
