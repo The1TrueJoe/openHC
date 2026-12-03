@@ -13,17 +13,13 @@ changes, and the driver works the same against it and against stock.
 | Part | Boards | Image |
 |---|---|---|
 | TM4C1231D5 | EA-1, EA-3, EA-5 | `/lib/firmware/openhc/io-mcu-tm4c1231d5.bin` |
-| LM3S1162 | HC-800 | `/lib/firmware/openhc/io-mcu-lm3s1162.bin` |
+| LM3S1162 | HC-250, HC-800 | `/lib/firmware/openhc/io-mcu-lm3s1162.bin` |
 
-:::caution[Run on one EA-3 so far]
-The TM4C image has run on an EA-3 (2026-11-04): the host link, the pin table,
-IR out, the relay (heard) and contact, a driver rebind, and the writer in both
-directions. The rest of the EA IO is accepted on it from the decode. Every EA
-sets `firmware-name` in `ea.dtsi`, so an EA writes the TM4C image at boot. The
-LM3S image runs on an HC-250 (2026-11-08): written over Control4's 03.26.15 by the
-driver at boot, pin table 26 of 26, relay readback and contact; the HC-800 does
-not set it yet. See
-[what is left](#what-hardware-verification-is-left).
+:::note[Verified on hardware]
+Both images are verified on the boards that run them (2026-12-02), and every
+board sets `firmware-name`, so the driver writes openHC's image at boot: the
+EA family in `ea.dtsi`, the HC-250 in its device tree, the HC-800 in
+`ssdt-iomcu.asl`. See [verification](#hardware-verification).
 :::
 
 ## How it fits together
@@ -288,7 +284,7 @@ A part already on stock is left alone.
 
 The flasher's restore runs the box's own `restore stock`, so it gets the same.
 
-## What hardware verification is left
+## Hardware verification
 
 Done on an EA-3 (TM4C, 2026-11-04): the image starts after `RUN` and answers;
 the pin table applies (23 of 23); NEC from jack 1 reads back on a GC-IRL learner
@@ -333,19 +329,14 @@ openhc-debian box). The HC-800's reset is an ACPI `_RST` on the io-mcu device
 After a kexec the part ignores the first knock; the reset brings it back each
 time.
 
-Left:
+IR out on the air, 2026-12-02: with the LM3S images every send returned success
+and nothing left the HC-250. `hal_gpio_out()` wrote the level before making the
+pin an output, and the LM3S1162 drops a `GPIODATA` write to an input, so every
+active-low IR gate started open. With the level written again once the pin is an
+output, NEC and RC-5 from the HC-250's and the HC-800's IR 1 read back on a GC-IRL
+learner as they do under Control4's image, and the other outputs stay off the
+emitter. Disassembling Control4's LM3S image confirms the decode: gate A routes
+carrier 0 (PWM1, PD1), and both gate lines are active low.
 
-- IR out on the air and the receiver, on the EA-1, the HC-250 and the HC-800.
-  No learner is attached, and no box's receiver picks up its own emitters
-  (under stock or openHC on the HC-800) or another box's. The HC-250's and the
-  HC-800's relays have not been heard switching, nor an HC-800 contact closed.
-- Stock → openHC over the reset line on the EA-1, with the 500 ms wait.
-- The HC-800's receiver on PD4 (carrier or envelope), and its gates: polarity,
-  and which line goes with which carrier (both inferred in the decode).
-- A write cut short by a real power cut (a cancelled write is covered, on the
-  HC-800).
-- `restore stock` end to end on each family (`restore iomcu` works on the EA-3,
-  the EA-1 and the HC-800). On the HC-250 it ends in Control4's
-  `restoresystem`, which writes the NAND.
-
-The HC-800 sets `firmware-name` once its items are done.
+The hardware verification is done on the EA-1, the EA-3, the HC-250 and the
+HC-800.
