@@ -116,6 +116,21 @@ impl Drop for Mount {
     }
 }
 
+/// Read-only without writing: `noload` keeps ext3/ext4 from replaying a journal
+/// Control4 left needing recovery (the HC-800's sda2 is ext3). Only a
+/// filesystem blkid names, without a journal, falls back to a plain `ro`.
+fn mount_ro(dev: &str, mnt: &Path) -> Result<(), String> {
+    let ok = |o: &str| Command::new("mount").args(["-o", o, dev]).arg(mnt).status().is_ok_and(|s| s.success());
+    if ok("ro,noload") {
+        return Ok(());
+    }
+    let t = Command::new("blkid").arg(dev).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
+    if !t.as_deref().is_ok_and(|b| b.contains("TYPE=") && !b.contains("TYPE=\"ext3\"") && !b.contains("TYPE=\"ext4\"")) {
+        return Err(format!("{dev}: will not mount it without noload (its journal would be replayed)"));
+    }
+    if ok("ro") { Ok(()) } else { Err(format!("cannot mount {dev} read-only")) }
+}
+
 /// Where `dev` is mounted in `mounts` (/proc/mounts), if it is.
 fn mount_point(mounts: &str, dev: &str) -> Option<PathBuf> {
     mounts.lines().find_map(|l| {
@@ -143,10 +158,7 @@ fn extract(spec: &str, member: &str) -> Result<(String, Vec<u8>), String> {
     let (root, guard) = match mount_point(&mounts, dev) {
         Some(p) => (p, None),
         None => {
-            let ok = Command::new("mount").args(["-o", "ro", dev]).arg(&mnt).status().map(|s| s.success());
-            if !matches!(ok, Ok(true)) {
-                return Err(format!("cannot mount {dev} read-only"));
-            }
+            mount_ro(dev, &mnt)?;
             (mnt.clone(), Some(Mount(mnt.clone())))
         }
     };

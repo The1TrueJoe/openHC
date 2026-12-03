@@ -540,9 +540,10 @@ pub fn p1_holds_openhc(ssh: &Ssh) -> bool {
     let cmd = if is_root_on_p1(ssh) {
         "[ -f /etc/openhc-release ] && echo OHC; true".to_string()
     } else {
-        "mkdir -p /mnt/ohcp1 && mount -o ro /dev/mmcblk0p1 /mnt/ohcp1 2>/dev/null && { \
-         [ -f /mnt/ohcp1/etc/openhc-release ] && echo OHC; umount /mnt/ohcp1; }; true"
-            .to_string()
+        format!(
+            "mkdir -p /mnt/ohcp1 && {} && {{ [ -f /mnt/ohcp1/etc/openhc-release ] && echo OHC; umount /mnt/ohcp1; }}; true",
+            crate::mount_ro_sh("/dev/mmcblk0p1", "/mnt/ohcp1")
+        )
     };
     ssh.run(&cmd, false).map(|o| o.contains("OHC")).unwrap_or(false)
 }

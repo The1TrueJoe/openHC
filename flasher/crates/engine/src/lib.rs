@@ -37,3 +37,22 @@ const RESTORE_BINS: [&str; 2] = ["/opt/ohc/bin/restore", "/opt/ohc/bin/ohc-resto
 pub(crate) fn restore_bin(ssh: &ohc_flash_transport::ssh::Ssh) -> Option<&'static str> {
     RESTORE_BINS.into_iter().find(|b| ssh.test(&format!("-x {b}")))
 }
+
+/// Shell for mounting a Control4 partition read-only without writing to it:
+/// `noload` keeps ext3/ext4 from replaying a journal Control4 left needing
+/// recovery; only a filesystem blkid names, without a journal, falls back to a plain `ro`.
+pub fn mount_ro_sh(dev: &str, dir: &str) -> String {
+    format!(
+        "{{ mount -o ro,noload {dev} {dir} 2>/dev/null || {{ blkid {dev} | grep -q 'TYPE=' && ! blkid {dev} | grep -qE 'TYPE=\"ext[34]\"' && mount -o ro {dev} {dir} 2>/dev/null; }}; }}"
+    )
+}
+
+#[cfg(test)]
+mod mount_tests {
+    #[test]
+    fn noload_first_and_no_plain_ro_for_a_journal() {
+        let s = super::mount_ro_sh("/dev/sda3", "/mnt/k");
+        assert!(s.starts_with("{ mount -o ro,noload /dev/sda3 /mnt/k"));
+        assert!(s.contains("! blkid /dev/sda3 | grep -qE 'TYPE=\"ext[34]\"' && mount -o ro"));
+    }
+}

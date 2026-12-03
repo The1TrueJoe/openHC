@@ -593,7 +593,10 @@ pub fn boot_installed(ssh: &Ssh, p: &Progress) -> Result<()> {
         let km = "/mnt/ohc-kernel";
         let present = ssh
             .run(
-                &format!("mkdir -p {km} && mount -o ro {} {km} && test -s {km}{f} && echo yes; umount {km} 2>/dev/null", hc::KERNEL_PART),
+                &format!(
+                    "mkdir -p {km} && {} && test -s {km}{f} && echo yes; umount {km} 2>/dev/null",
+                    crate::mount_ro_sh(hc::KERNEL_PART, km)
+                ),
                 false,
             )
             .map(|o| o.contains("yes"))

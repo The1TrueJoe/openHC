@@ -37,7 +37,11 @@ impl Grub {
         if mounted {
             run("mount", &["-o", &format!("remount,{mode}"), MNT])?;
         } else {
-            run("mount", &["-o", mode, hc::GRUB_PART, MNT])?;
+            if rw {
+                run("mount", &["-o", mode, hc::GRUB_PART, MNT])?;
+            } else {
+                crate::mount_ro(hc::GRUB_PART, MNT)?;
+            }
         }
         Ok(Grub)
     }
