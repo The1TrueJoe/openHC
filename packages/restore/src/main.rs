@@ -167,6 +167,17 @@ fn script_item_present(tbl: &[u8]) -> bool {
 }
 
 #[cfg(test)]
+mod mount_tests {
+    #[test]
+    fn journaled_types_are_never_mounted_plain_ro() {
+        assert!(super::fs_has_journal(r#"/dev/sda2: UUID="x" TYPE="ext3""#));
+        assert!(super::fs_has_journal(r#"/dev/mmcblk0p2: TYPE="ext4""#));
+        assert!(!super::fs_has_journal(r#"/dev/sda1: TYPE="ext2""#));
+        assert!(!super::fs_has_journal(r#"/dev/sdb1: TYPE="vfat""#));
+    }
+}
+
+#[cfg(test)]
 mod script_item_tests {
     use super::*;
 
@@ -408,7 +419,7 @@ fn cmd_button_finalize() -> io::Result<()> {
     cmd_revert()?;
     let p1 = "/mnt/ohc-p1";
     std::fs::create_dir_all(p1)?;
-    if run("mount", &["-o", "ro", "/dev/mmcblk0p1", p1]).is_ok() {
+    if mount_ro("/dev/mmcblk0p1", p1).is_ok() {
         match iomcu::restore_from_root(std::path::Path::new(p1)) {
             Ok(m) => eprintln!("stock: {m}"),
             Err(e) => eprintln!("stock: IO microcontroller NOT restored: {e}"),
@@ -425,7 +436,7 @@ fn mount_p2() -> io::Result<std::path::PathBuf> {
     std::fs::create_dir_all(&p2)?;
     let dir = p2.to_string_lossy().to_string();
     if !p2.join("recfs.tar.xz").exists() {
-        run("mount", &["-o", "ro", "/dev/mmcblk0p2", &dir])?;
+        mount_ro("/dev/mmcblk0p2", &dir)?;
     }
     Ok(p2)
 }
@@ -476,7 +487,7 @@ fn reimage_p1_direct() -> io::Result<()> {
     }
     let p2 = "/mnt/ohc-recovery";
     std::fs::create_dir_all(p2)?;
-    run("mount", &["-o", "ro", "/dev/mmcblk0p2", p2])
+    mount_ro("/dev/mmcblk0p2", p2)
         .or_else(|_| run("mount", &["-o", "ro,remount", "/dev/mmcblk0p2", p2]))?;
     let recfs = format!("{p2}/recfs.tar.xz");
     if !std::path::Path::new(&recfs).exists() {
@@ -540,7 +551,7 @@ fn recovery_reimage_p1() -> io::Result<()> {
     }
     let p2 = "/mnt/ohc-recovery";
     std::fs::create_dir_all(p2)?;
-    run("mount", &["-o", "ro", "/dev/mmcblk0p2", p2])
+    mount_ro("/dev/mmcblk0p2", p2)
         .or_else(|_| run("mount", &["-o", "ro,remount", "/dev/mmcblk0p2", p2]))?;
     let deb = format!("{p2}/recovery_kernel.deb");
     if !std::path::Path::new(&deb).exists() {
@@ -647,6 +658,26 @@ fn bzimage_offset(buf: &[u8]) -> Option<u64> {
         i += 1;
     }
     None
+}
+
+/// Mount a Control4 partition read-only without writing to it: `noload` keeps
+/// ext3/ext4 from replaying a journal Control4 left needing recovery. Only a
+/// filesystem blkid names, without a journal, falls back to a plain `ro`.
+pub fn mount_ro(dev: &str, dir: &str) -> io::Result<()> {
+    if run("mount", &["-o", "ro,noload", dev, dir]).is_ok() {
+        return Ok(());
+    }
+    let out = std::process::Command::new("blkid").arg(dev).output()?;
+    let b = String::from_utf8_lossy(&out.stdout);
+    if !b.contains("TYPE=") || fs_has_journal(&b) {
+        return Err(io::Error::other(format!("{dev}: will not mount it without noload (its journal would be replayed)")));
+    }
+    run("mount", &["-o", "ro", dev, dir])
+}
+
+/// `blkid` output names an ext3/ext4 filesystem.
+fn fs_has_journal(blkid: &str) -> bool {
+    blkid.contains("TYPE=\"ext3\"") || blkid.contains("TYPE=\"ext4\"")
 }
 
 fn run(cmd: &str, args: &[&str]) -> io::Result<()> {
