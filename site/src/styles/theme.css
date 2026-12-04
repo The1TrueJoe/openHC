@@ -209,3 +209,22 @@
 .ohc-wide th {
   white-space: nowrap;
 }
+
+/* The legend that goes with those chips. */
+.ohc-verdict-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  margin: 1.25rem 0;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--ohc-rule);
+  border-radius: 0.4rem;
+  background: var(--ohc-surface);
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-2);
+}
+.ohc-verdict-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}

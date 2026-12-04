@@ -8,11 +8,29 @@ import Default from '@astrojs/starlight/components/PageTitle.astro';
 const { entry } = Astro.locals.starlightRoute;
 const topic = (entry.data as { topic?: string }).topic;
 const summary = (entry.data as { summary?: string }).summary;
+
+// The landing page draws its own heading; Starlight's would sit above it.
+const splash = entry.data.template === 'splash';
+
+// Reference pages have no `summary`, so their frontmatter `description` —
+// written as a standfirst already — stands in. That gives every page in the
+// site the same header shape.
+const standfirst = summary ?? (splash ? undefined : entry.data.description);
 ---
 
-{topic && <p class="ohc-eyebrow">{topic}</p>}
-<Default><slot /></Default>
-{summary && <p class="ohc-standfirst">{summary}</p>}
+{
+  !splash && (
+    <>
+      {topic && <p class="ohc-eyebrow">{topic}</p>}
+      <Default>
+        <slot />
+      </Default>
+      {standfirst && (
+        <p class:list={['ohc-standfirst', !summary && 'plain']}>{standfirst}</p>
+      )}
+    </>
+  )
+}
 
 <style>
   .ohc-eyebrow {
@@ -30,5 +48,14 @@ const summary = (entry.data as { summary?: string }).summary;
     color: var(--sl-color-gray-2);
     border-left: 2px solid var(--sl-color-accent);
     padding-left: 1rem;
+  }
+  /* Reference pages stand their `description` up as a lede. It is one line,
+   * not a pull quote, so it gets no accent rule. */
+  .ohc-standfirst.plain {
+    font-size: var(--sl-text-base);
+    border-left: 0;
+    padding-left: 0;
+    color: var(--sl-color-gray-3);
+    max-width: 44rem;
   }
 </style>

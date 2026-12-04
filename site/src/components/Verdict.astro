@@ -1,0 +1,15 @@
+---
+// How a claim was arrived at, or how far a board has got. The distinction is
+// load-bearing across this whole site, so it gets a visible treatment rather
+// than being left as italics in a sentence.
+//
+// proven   — read off a live unit, or watched happen
+// partial  — derived from firmware or published source
+// unproven — a guess nobody has checked
+interface Props {
+  tone: 'proven' | 'partial' | 'unproven';
+}
+const { tone } = Astro.props;
+---
+
+<span class:list={['ohc-verdict', tone]}><slot /></span>
