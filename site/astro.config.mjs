@@ -26,7 +26,7 @@ export default defineConfig({
       editLink: {
         baseUrl: 'https://github.com/The1TrueJoe/openHC/edit/main/site/',
       },
-      customCss: ['./src/styles/theme.css'],
+      customCss: ['./src/styles/theme.css', './src/styles/landing.css'],
       lastUpdated: true,
       pagination: true,
       credits: false,

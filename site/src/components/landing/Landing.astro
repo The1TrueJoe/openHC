@@ -1,0 +1,414 @@
+---
+// The landing page. Every claim here is sourced from a page in this site or a
+// file in the repository; the link at the end of each section goes to it.
+import { Code } from '@astrojs/starlight/components';
+import Schematic from './Schematic.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+const u = (p: string) => `${base}/${p.replace(/^\//, '')}`;
+
+// builds → boots → installs, in that order. A profile is at the last step it
+// has actually reached on hardware; see start/status for what each one means.
+const machines = [
+  {
+    glyph: 'ea' as const,
+    name: 'EA-1 / EA-3 / EA-5',
+    soc: 'Intel Atom CE5310',
+    href: 'ea/',
+    boards: [
+      { id: 'ea1-v1', step: 2, note: 'Netboots, shell, Wi-Fi and SSH' },
+      { id: 'ea3-v2', step: 3, note: 'Persistent self-boot from eMMC' },
+      { id: 'ea3-v1', step: 1, note: 'A v1 board has run the v2 image' },
+      { id: 'ea1-v2', step: 1, note: 'Never booted' },
+      { id: 'ea1-v2-poe', step: 1, note: 'Never booted' },
+      { id: 'ea5-v1', step: 1, note: 'Described from GPL source' },
+      { id: 'ea5-v2', step: 1, note: 'Described from GPL source' },
+    ],
+  },
+  {
+    glyph: 'hc800' as const,
+    name: 'HC-800',
+    soc: 'Atom D525 — a PC',
+    href: 'hc800/',
+    boards: [
+      { id: 'hc800', step: 3, note: 'Installed; GRUB hands the default back to stock' },
+    ],
+  },
+  {
+    glyph: 'hc250' as const,
+    name: 'HC-250',
+    soc: 'TI OMAP3630',
+    href: 'hc250/',
+    boards: [
+      { id: 'hc250', step: 3, note: 'Installed to the interior SD card, and boots from it' },
+    ],
+  },
+  {
+    glyph: 'ca1' as const,
+    name: 'CA-1',
+    soc: 'i.MX6 SoloLite',
+    href: 'ca1/',
+    boards: [{ id: 'ca1', step: 3, note: 'Installed on eMMC; captive-portal Wi-Fi setup' }],
+  },
+  {
+    glyph: 'iox' as const,
+    name: 'IO Extender V1',
+    soc: 'TI DaVinci DM355',
+    href: 'iox/',
+    boards: [
+      { id: 'ioxv1', step: 3, note: 'Installed to NAND; FPGA, 4× RS-232, 8× IR' },
+    ],
+  },
+];
+
+const steps = ['builds', 'boots', 'installs'];
+
+// From hardware/how-they-differ, plus hc250/bring-up for the HC-250.
+const doors = [
+  {
+    board: 'EA-1',
+    way: 'CEFDK <code>bootlinux</code>, from the manufacturing-mode shell',
+    checks: 'Checks <code>0xAA55</code> and <code>HdrS</code>, nothing else',
+    writes: false,
+  },
+  {
+    board: 'EA-3',
+    way: 'A CEFDK <code>script</code> autorun',
+    checks: 'The autorun runs <em>before</em> the verifying path',
+    writes: true,
+  },
+  {
+    board: 'HC-800',
+    way: 'A third entry in GRUB&rsquo;s <code>menu.lst</code>',
+    checks: 'Nothing anywhere in the chain signs anything',
+    writes: true,
+  },
+  {
+    board: 'HC-250',
+    way: 'A RAM boot from a USB stick',
+    checks: 'U-Boot sources an unsigned USB script',
+    writes: false,
+  },
+  {
+    board: 'CA-1',
+    way: 'A <code>boot.scr</code> on the eMMC&rsquo;s vfat partition',
+    checks: '<code>bootcmd</code> never calls <code>hab_auth_img</code>',
+    writes: true,
+  },
+  {
+    board: 'IO Extender',
+    way: 'U-Boot <code>nboot</code> from the NAND half stock never partitioned',
+    checks: 'Nothing',
+    writes: true,
+  },
+];
+
+const stack = [
+  {
+    tier: 'on screen',
+    name: 'The web UI and the on-panel browser',
+    desc: 'Settings and IO in a browser. On the EA it is WPE on a fully open PowerVR SGX545 stack.',
+    href: 'ea/graphics/',
+  },
+  {
+    tier: 'daemons',
+    name: 'iod, sysmond, ohc-flash',
+    desc: 'IO, thermal and the installer, written for this project and built from this tree.',
+    href: 'shared/io-as-gpio/',
+  },
+  {
+    tier: 'user space',
+    name: 'Buildroot, musl, BusyBox',
+    desc: 'Cross-compiled from source in a container, so nothing lands on the host.',
+    href: 'build/',
+  },
+  {
+    tier: 'kernel',
+    name: 'Linux 7.3.3',
+    desc: 'Mainline plus per-board fragments, with the board device tree built in.',
+    href: 'ea/kernel-config/',
+  },
+  {
+    tier: 'bootloader',
+    name: 'CEFDK · GRUB 0.97 · U-Boot · X-Loader',
+    desc: 'The vendor&rsquo;s own, left exactly where it was. None of it is replaced.',
+    href: 'hardware/how-they-differ/',
+  },
+  {
+    tier: 'silicon',
+    name: 'CE5310 · D525 · OMAP3630 · i.MX6SL · DM355',
+    desc: 'Five unrelated SoCs behind five identical black cases.',
+    href: 'hardware/matrix/',
+  },
+];
+
+const stats = [
+  {
+    n: '11',
+    unit: '',
+    label: 'board profiles',
+    note: 'One Buildroot tree, eleven defconfigs, every one of them built in CI.',
+  },
+  {
+    n: '6',
+    unit: '',
+    label: 'controllers have run openHC',
+    note: 'EA-1, EA-3, HC-250, HC-800, CA-1 and the IO Extender V1, on real silicon.',
+  },
+  {
+    n: '10',
+    unit: '',
+    label: 'changes accepted upstream',
+    note: 'Into Linux, Buildroot, shairport-sync and gl4es.',
+  },
+  {
+    n: '0',
+    unit: '',
+    label: 'vendor binaries shipped',
+    note: 'Interfaces were learned by reading live units and published GPL source.',
+  },
+];
+
+const entries = [
+  {
+    title: 'The build log',
+    href: 'log/',
+    desc: 'The narrative, in the order the problems were solved. Roughly half of it is about being wrong.',
+  },
+  {
+    title: 'The controller matrix',
+    href: 'hardware/matrix/',
+    desc: 'Every board side by side — SoC, storage, boot chain, radios, IO — with a marker on each cell that is still inferred.',
+  },
+  {
+    title: 'Build and install',
+    href: 'build/',
+    desc: 'Two commands to build an image, and the per-board install path: over SSH, over serial, or by copying three files.',
+  },
+  {
+    title: 'Recovery',
+    href: 'shared/recovery/',
+    desc: 'Read this before writing anything to a device. What each button does, and the one region per board that must never be touched.',
+  },
+];
+---
+
+<div class="ohc-landing not-content">
+  {/* ── hero ─────────────────────────────────────────────────────────── */}
+  <section class="hero">
+    <div class="hero-text">
+      <h1>Open firmware for Control4 controllers.</h1>
+      <p class="lede">
+        A modern Linux kernel, a root filesystem and the daemons above them,
+        all built from source and running on hardware the vendor shipped
+        locked. Five unrelated machines, eleven board profiles, one tree.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href={u('log/')}>Read the build log →</a>
+        <a class="btn" href={u('start/status/')}>Board status</a>
+        <a class="btn ghost" href="https://github.com/The1TrueJoe/openHC">GitHub ↗</a>
+      </div>
+    </div>
+    <div class="hero-art" aria-hidden="false">
+      <Schematic name="board" />
+      <p class="caption">
+        No photographs here, by necessity — the drawings are the parts that
+        matter: where the bootloader lives, where the kernel lives, and the
+        microcontroller that owns the jacks.
+      </p>
+    </div>
+  </section>
+
+  {/* ── status ───────────────────────────────────────────────────────── */}
+  <section class="band">
+    <p class="eyebrow">status</p>
+    <h2>Where each board stands.</h2>
+    <p class="sub">
+      Every profile builds in CI. The two steps past that are hardware, and
+      nothing else counts. <a href={u('start/status/')}>the full board status →</a>
+    </p>
+
+    <div class="matrix">
+      <div class="matrix-head" aria-hidden="true">
+        {steps.map((s, i) => <span class={`sh s${i + 1}`}>{s}</span>)}
+      </div>
+      {
+        machines.map((m) => (
+          <div class="machine">
+            <div class="machine-id">
+              <Schematic name={m.glyph} class="glyph" />
+              <div>
+                <a class="mn" href={u(m.href)}>{m.name}</a>
+                <span class="ms">{m.soc}</span>
+              </div>
+            </div>
+            <ul class="rows">
+              {m.boards.map((b) => (
+                <li class={`row step-${b.step}`}>
+                  <code class="bid">{b.id}</code>
+                  <span class="ladder" role="img" aria-label={`reached: ${steps[b.step - 1]}`}>
+                    {steps.map((s, i) => (
+                      <span class={`pip ${i < b.step ? 'on' : ''}`} title={s} />
+                    ))}
+                    <span class="reached">{steps[b.step - 1]}</span>
+                  </span>
+                  <span class="bnote">{b.note}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  {/* ── the way in ───────────────────────────────────────────────────── */}
+  <section class="band">
+    <p class="eyebrow">the way in</p>
+    <h2>Five machines, five different doors.</h2>
+    <p class="sub">
+      The useful question was never &ldquo;is secure boot on?&rdquo; It was
+      what is the cheapest thing in the boot chain that will load something we
+      control, and what does it check.{' '}
+      <a href={u('hardware/how-they-differ/')}>four machines, four ways in →</a>
+    </p>
+
+    <ul class="doors">
+      {
+        doors.map((d) => (
+          <li>
+            <span class="dboard">{d.board}</span>
+            <span class="dway" set:html={d.way} />
+            <span class="dchecks" set:html={d.checks} />
+            <span class={`dflash ${d.writes ? 'yes' : 'no'}`}>
+              {d.writes ? 'writes flash' : 'writes nothing'}
+            </span>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  {/* ── the stack ────────────────────────────────────────────────────── */}
+  <section class="band">
+    <p class="eyebrow">the stack</p>
+    <h2>Everything above the bootloader, replaced.</h2>
+    <p class="sub">A cross-section, top to bottom.</p>
+
+    <ol class="stack">
+      {
+        stack.map((l, i) => (
+          <li class={i >= 4 ? 'vendor' : ''}>
+            <span class="tier">{l.tier}</span>
+            <a class="lname" href={u(l.href)}>
+              {l.name} <span class="arrow">→</span>
+            </a>
+            <span class="ldesc" set:html={l.desc} />
+          </li>
+        ))
+      }
+    </ol>
+    <p class="stack-note">
+      The last two rows are Control4&rsquo;s. openHC replaces nothing below the
+      kernel, which is what leaves every board a documented path back to stock.
+    </p>
+  </section>
+
+  {/* ── measured ─────────────────────────────────────────────────────── */}
+  <section class="band">
+    <p class="eyebrow">counted</p>
+    <h2>What exists today.</h2>
+    <div class="stats">
+      {
+        stats.map((s) => (
+          <div class="stat">
+            <p class="n">
+              {s.n}
+              <span class="unit">{s.unit}</span>
+            </p>
+            <p class="sl">{s.label}</p>
+            <p class="sn">{s.note}</p>
+          </div>
+        ))
+      }
+    </div>
+  </section>
+
+  {/* ── build ────────────────────────────────────────────────────────── */}
+  <section class="band">
+    <p class="eyebrow">build</p>
+    <h2>Two commands, in Docker.</h2>
+    <p class="sub">
+      Buildroot cross-compiles a musl toolchain, the kernel and a BusyBox
+      rootfs in a container, so nothing lands on the host.{' '}
+      <a href={u('build/')}>the whole build, natively too →</a>
+    </p>
+    <Code
+      lang="sh"
+      code={`make image BOARD=ea3-v2     # build the kernel + rootfs (first run is slow)
+make netboot BOARD=ea3-v2   # serve it and boot it`}
+    />
+    <p class="sub tight">
+      <code>BOARD</code> selects the defconfig, the kernel fragments, the rootfs
+      overlay, the MCU firmware profile and the netboot addressing together.
+    </p>
+  </section>
+
+  {/* ── how to read it ───────────────────────────────────────────────── */}
+  <section class="band">
+    <p class="eyebrow">how to read this site</p>
+    <h2>Three words, used deliberately.</h2>
+    <p class="sub">
+      Almost every page separates what was read off silicon from what was
+      derived from firmware from what is still a guess. A plausible-looking
+      wrong number costs days.{' '}
+      <a href={u('start/status/#how-to-read-a-claim-on-this-site')}>why it matters here →</a>
+    </p>
+    <ul class="legend">
+      <li>
+        <span class="ohc-verdict proven">measured</span>
+        <span>Someone read it off a live unit or watched it happen. These are the load-bearing facts.</span>
+      </li>
+      <li>
+        <span class="ohc-verdict partial">decoded</span>
+        <span>Extracted from a firmware image, a kernel binary or published source, with the reasoning shown.</span>
+      </li>
+      <li>
+        <span class="ohc-verdict unproven">inferred</span>
+        <span>A reasonable guess nobody has checked. Never act on one of these irreversibly.</span>
+      </li>
+    </ul>
+  </section>
+
+  {/* ── start here ───────────────────────────────────────────────────── */}
+  <section class="band">
+    <p class="eyebrow">start here</p>
+    <h2>Four ways in.</h2>
+    <div class="entries">
+      {
+        entries.map((e) => (
+          <a class="entry" href={u(e.href)}>
+            <span class="et">
+              {e.title} <span class="arrow">→</span>
+            </span>
+            <span class="ed">{e.desc}</span>
+          </a>
+        ))
+      }
+    </div>
+  </section>
+
+  {/* ── footer note ──────────────────────────────────────────────────── */}
+  <section class="closing">
+    <p>
+      No vendor code is redistributed, and nothing irreversible happens if it
+      can be avoided. Every board has a documented path back to stock, and the
+      netboot loops used during bring-up write no flash at all.
+    </p>
+    <p class="links">
+      <a href="https://github.com/The1TrueJoe/openHC">the repository ↗</a>
+      <a href={u('start/upstream/')}>upstream contributions →</a>
+      <a href={u('start/glossary/')}>glossary →</a>
+    </p>
+  </section>
+</div>
