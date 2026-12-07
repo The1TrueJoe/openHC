@@ -18,7 +18,7 @@ export default defineConfig({
     starlight({
       title: 'openHC',
       description:
-        'Open, kernel-up firmware for Control4 controllers — and the hardware research behind it.',
+        'Open, kernel-up firmware for Control4 controllers, and the hardware research behind it.',
       logo: { src: './src/assets/logo.svg', replacesTitle: false },
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/The1TrueJoe/openHC' },
@@ -53,7 +53,7 @@ export default defineConfig({
           items: [{ autogenerate: { directory: 'log' } }],
         },
         {
-          label: 'Hardware — the line',
+          label: 'The hardware line',
           items: [
             { slug: 'hardware/matrix', label: 'The controller matrix' },
             { slug: 'hardware/how-they-differ', label: 'Four machines, four ways in' },

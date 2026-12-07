@@ -44,3 +44,4 @@ c4-recon/
 .env
 # agent worktrees — a git repo inside this one, never ours to commit
 .claude/worktrees/
+.claude/launch.json
