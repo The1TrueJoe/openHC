@@ -47,7 +47,7 @@ magic cookie, **option 60 = `"C4_COOKIE"`** with a trailing NUL (it copies a fix
 10 bytes and `strcmp`s), a `siaddr` naming a TFTP server, and a `file`.
 
 The way in is the failure handling. Every failure *after* the cookie matches
-calls `shell(0, NULL)` — the **unlocked** shell, not the password-gated
+calls `shell(0, NULL)`: the **unlocked** shell, not the password-gated
 `shellOnPassword()`:
 
 ```c
@@ -87,8 +87,8 @@ specific-IP bind can fail there.
 
 | Command | Verifies? | Load address |
 |---|---|---|
-| `bootkernel` (mfg / `-id` / `-b <addr>`) | **yes** — `isAuthNeeded()` → RSA `verifyStage3Common` | flag-selectable, but verifies |
-| `bootlinux "<cmdline>"` | **no** — only checks `0xAA55` + `HdrS` | global `linuxKernelBase` at `0x000c90a4` |
+| `bootkernel` (mfg / `-id` / `-b <addr>`) | **yes**: `isAuthNeeded()` → RSA `verifyStage3Common` | flag-selectable, but verifies |
+| `bootlinux "<cmdline>"` | **no**: only checks `0xAA55` + `HdrS` | global `linuxKernelBase` at `0x000c90a4` |
 
 `isAuthNeeded()` returns true when the SEC_BOOT fuse **or** the SEC_BOOT strap is
 set. The verify is a real RSA check against a key baked into CEFDK; on failure it
@@ -110,7 +110,7 @@ reports nothing.
 :::
 
 An optional ramdisk comes from three more globals: `0x837560` (present flag),
-`0x837564` (address — page-aligned means "use in place"), `0x837568` (size).
+`0x837564` (address: page-aligned means "use in place"), `0x837568` (size).
 
 ## The recipe
 
@@ -148,7 +148,7 @@ Everything is RAM-only; a power-cycle returns you to stock.
 
 The only manual step is holding the **ID button** while the unit restarts.
 Nothing in software can press it, so the tool prints a reminder and waits.
-`sudo` is unavoidable — BOOTP and TFTP are privileged ports (67/69).
+`sudo` is unavoidable: BOOTP and TFTP are privileged ports (67/69).
 
 Per-board addressing lives in one board table. **The MAC matters more than it
 looks:** the responder answers only that MAC, which is what keeps it safe to run
@@ -158,7 +158,7 @@ request is silently ignored and the console just says
 
 Two tooling notes that cost real time: CEFDK asks for a **47040-byte TFTP block**,
 which macOS can't send in one datagram and CEFDK cannot reassemble, so cap
-`blksize` to 1468. And serve each transfer in a **thread, never `os.fork()`** —
+`blksize` to 1468. And serve each transfer in a **thread, never `os.fork()`**:
 fork is fork-unsafe on macOS and crashed the server during the manufacturing
 request storm.
 
@@ -181,7 +181,7 @@ ymodem     - serial file transfer
 settings   - full-screen BIOS editor (ESC to leave; F2 is Upgrade Firmware)
 ```
 
-The shipping shell is a reduced set — there is no `msr` and no `mmc` — so run
+The shipping shell is a reduced set, there is no `msr` and no `mmc`, so run
 `help` rather than assuming a command from the source is present.
 
 ## The serial header

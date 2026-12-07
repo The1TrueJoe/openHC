@@ -29,7 +29,7 @@ YMODEM. See [recovery](/shared/recovery/).
 ## The boot SPI-NOR is now writable from Linux
 
 That SPI-NOR is a 16 MB S25FL127S (256-byte pages) on the CE5300's **dedicated
-boot-flash controller** — PCI `8086:08a0`, class `0501`, a separate block from the
+boot-flash controller**: PCI `8086:08a0`, class `0501`, a separate block from the
 pxa2xx SSP the BCM switch rides. The in-tree `spi-ea-ce5xx` controller driver
 (a mainline-API port of Intel's out-of-tree `ce5xx_spi_flash.c`) lets the in-tree
 `spi-nor` driver detect the chip by JEDEC id, so openHC gets a writable
@@ -41,7 +41,7 @@ page is still an `mtd0` offset.
 
 This is the prerequisite for two things that otherwise need a serial console or an
 external programmer: an **in-place install**, and a **software return-to-stock**.
-openHC's install makes exactly **one** change to this flash — it appends a single
+openHC's install makes exactly **one** change to this flash, it appends a single
 `script` item to the CEFDK Master Flash Header (MFH) item-table (at offset
 `0x80000`, SHA-256 protected) that redirects CEFDK to openHC's autoscript. The
 stock kernel item, the stock kernel and p2's factory payload are left untouched,
@@ -67,7 +67,7 @@ gated twice:
 
 The CA-1's U-Boot uses **the identical digest**.
 
-The way to an unlocked shell doesn't involve the password at all — see
+The way to an unlocked shell doesn't involve the password at all: see
 [bootloader access](/ea/bootloader-access/).
 
 ## Boot mode selection
@@ -124,11 +124,11 @@ instead.
 
 This produces an asymmetry that governs the order of all work on these boards:
 
-- a broken **rootfs** is recoverable over serial — the initramfs still runs;
+- a broken **rootfs** is recoverable over serial: the initramfs still runs;
 - a broken **kernel** is **not**, because the initramfs providing the escape is
   part of the kernel image that failed to load.
 
-Recovering from a bad kernel needs external hardware. Which is why netboot —
+Recovering from a bad kernel needs external hardware. Which is why netboot,
 which touches no flash at all, is the right way to prove custom code before
 anything is written.
 
@@ -246,7 +246,7 @@ consume every 8250 slot, so the **real PCI UARTs** can't register at all:
 Couldn't register serial port 0, irq 25 ... -28    (ENOSPC)
 ```
 
-This is why every hunt for the Zigbee radio on `ttyS1..3` came back empty —
+This is why every hunt for the Zigbee radio on `ttyS1..3` came back empty,
 those are the legacy ports, they enumerate with `irq = 0`, and a port with no
 IRQ transmits fine but never receives. That was once worked around by raising
 `SERIAL_8250_NR_UARTS` to 8; the UARTs now come from the device tree (`8250_of`,

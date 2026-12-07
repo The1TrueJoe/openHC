@@ -21,7 +21,7 @@ takeover:
 |---|---|
 | stock Control4 | `/proc/c4board` |
 | openHC | `/etc/openhc-release` (older images: `/opt/ohc/board.env`), overruled on an EA by its [board-ID straps](/ea/#the-identity-straps) |
-| nothing — sitting at the CEFDK shell | the banner's `Type N, Rev M` |
+| nothing: sitting at the CEFDK shell | the banner's `Type N, Rev M` |
 
 The known-board table carries type and revision pairs **measured against real
 units**. Where a variant has never been read off hardware, its ids are explicitly
@@ -43,9 +43,9 @@ pure data and testable with no hardware attached.
 
 | Method | Summary | Families |
 |---|---|---|
-| `network` | over SSH — no serial, no button (default) | EA |
-| `uboot` | copy files to the vfat partition — no serial | CA |
-| `serial` | via the CEFDK shell — needs a console and the ID button | EA |
+| `network` | over SSH: no serial, no button (default) | EA |
+| `uboot` | copy files to the vfat partition: no serial | CA |
+| `serial` | via the CEFDK shell: needs a console and the ID button | EA |
 | `grub` | install to the spare kernel partition as GRUB's default (default) | HC-800 |
 | `nand` | install to the half of the NAND stock never partitioned (default) | IO Extender |
 | `sd` | install to the interior SD card, booted by stock U-Boot (default) | HC-250 |
@@ -88,7 +88,7 @@ Three commands are worth knowing about specifically:
 operations are only reversible via a button on the device, so reading the plan
 first isn't a luxury.
 
-**`validate`** checks a release bundle offline — whether it contains the files a
+**`validate`** checks a release bundle offline: whether it contains the files a
 given board needs, and whether a container header is well-formed. No hardware
 required.
 
@@ -107,7 +107,7 @@ and Linux on every push, and attaches them to GitHub releases. Image bundles are
 built per board and attached to the same releases, so the flasher can pull the
 latest image for a board directly.
 
-The binaries are **unsigned**, there's no Apple or Windows signing certificate —
+The binaries are **unsigned**, there's no Apple or Windows signing certificate,
 so first launch needs a right-click → Open on macOS and "More info → Run anyway"
 on Windows.
 
@@ -118,5 +118,5 @@ release.
 ## What it still cannot do
 
 **Press the ID button.** Nothing in software can, so the tool prints a reminder
-and waits with a generous timeout — the alternative is a tool that gives up while
+and waits with a generous timeout: the alternative is a tool that gives up while
 someone is walking to the other room.

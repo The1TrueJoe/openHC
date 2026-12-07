@@ -1,6 +1,6 @@
 ---
 title: HC-800
-description: A live pull off an HC-800 rev 4 — the outlier of the lineup, and the cheapest board here to bring up.
+description: A live pull off an HC-800 rev 4, the outlier of the lineup, and the cheapest board here to bring up.
 sidebar:
   order: 1
   label: Overview & recon
@@ -10,7 +10,7 @@ Everything below came off a running **HC-800 (board revision 4)** over SSH as
 root.
 
 The HC-800 is the odd one out in this tree, in the direction that helps. **It's
-not an embedded SoC board at all — it's a small x86 PC.** Lite-On motherboard,
+not an embedded SoC board at all: it's a small x86 PC.** Lite-On motherboard,
 AMI BIOS, Intel Atom D525 + NM10, SATA SSD, GRUB 0.97, with the Control4
 peripherals hung off ISA-range 8250 UARTs and the ICH GPIO block. Every part of
 the boot chain is stock PC, nothing is signed, and the bootloader reads a plain
@@ -56,7 +56,7 @@ board_id2 = 1   board_id1 = 0   board_id0 = 0     ->  100b = 4
 ```
 
 which is exactly `/proc/c4board/revision`. So on this board the three straps carry
-the **revision**, not a board-type selector — unlike the EA family, where a single
+the **revision**, not a board-type selector: unlike the EA family, where a single
 strap voltage into the IO-MCU's ADC picks the board type.
 
 ## The machine
@@ -111,15 +111,15 @@ sda   7824600 blocks (7.46 GiB)
 
 | Part | Size | FS | Role |
 |---|---|---|---|
-| `sda1` | 10.3 MB | ext3 | **GRUB 0.97** — `stage1`, `stage2`, `menu.lst`, `device.map`. 5.3 MB free. |
-| `sda2` | 1.0 GB | ext3 | `restore_fs_hc800` — the factory-restore root, with its own `/boot/bzImage`. |
+| `sda1` | 10.3 MB | ext3 | **GRUB 0.97**: `stage1`, `stage2`, `menu.lst`, `device.map`. 5.3 MB free. |
+| `sda2` | 1.0 GB | ext3 | `restore_fs_hc800`: the factory-restore root, with its own `/boot/bzImage`. |
 | `sda3` | 200 MB | ext3 | **kernel-only** partition for the main image. 165 MB free. |
-| `sda4` | 6.4 GB | ext4 | `root_fs_hc800` — the running vendor root. |
+| `sda4` | 6.4 GB | ext4 | `root_fs_hc800`: the running vendor root. |
 
 The reason for the odd `sda3` is worth stating, because it's also why our install
 is easy: **GRUB 0.97 can't read ext4 extents**, so the kernel can't live on the
-ext4 root. Control4 solved that by giving the kernel its own small ext3 partition
-— which has 165 MB free and which GRUB can read every byte of.
+ext4 root. Control4 solved that by giving the kernel its own small ext3 partition,
+which has 165 MB free and which GRUB can read every byte of.
 
 ## Boot chain: AMI BIOS → GRUB 0.97 → bzImage
 
@@ -254,7 +254,7 @@ ttyS4  0x2f0  irq 5    16550A
 :::caution[ttyS4 is the trap]
 The vendor config sets `CONFIG_SERIAL_8250_NR_UARTS=5` **and**
 `CONFIG_SERIAL_8250_RUNTIME_UARTS=5`. That second symbol is the one that bites:
-mainline defaults `RUNTIME_UARTS` to 4, and `ttyS4` — the Zigbee NCP — simply does
+mainline defaults `RUNTIME_UARTS` to 4, and `ttyS4`, the Zigbee NCP, simply does
 not appear if it is left alone.
 :::
 
@@ -275,9 +275,9 @@ One caveat, because it is a real conflict rather than a detail: the
 UART1/UART2 as "the two user ports". If that reading is right, then either those
 MCU UARTs go somewhere other than the rear jacks, or the host 8250s are bridged
 *through* the MCU rather than wired straight to the transceivers. **A running
-system cannot tell those apart** — the fd map looks identical either way.
+system cannot tell those apart**: the fd map looks identical either way.
 
-`ttyS4` was sitting at 9600 when read, but nothing had it open — that's the
+`ttyS4` was sitting at 9600 when read, but nothing had it open: that's the
 untouched 8250 default, not a measurement of the NCP's rate.
 
 ## Zigbee: an EM357, reflashed to EmberZNet 6.7.8 and served as a network radio
@@ -368,7 +368,7 @@ and libgpiod want:
 | `wlan_disable` | `wlan_disable` | 220 | **14** | out | 0 |
 | `lan_disable` | `lan_disable` | 221 | **15** | out | 0 |
 | `reset_button` | `reset` | 230 | **24** | in | 0 |
-| — (IO-MCU reset) | `io_reset` | 239 | **33** | out | 1 (MCU released) |
+| (IO-MCU reset) | `io_reset` | 239 | **33** | out | 1 (MCU released) |
 | `board_id0` | `board_id0` | 240 | **34** | in | 0 |
 | `board_id1` | `board_id1` | 244 | **38** | in | 0 |
 | `board_id2` | `board_id2` | 245 | **39** | in | 1 |
@@ -409,7 +409,7 @@ adds nodes and replaces nothing it does not describe.
   is what `pcibios_get_phb_of_node()` matches to the root bus; `lpc@1f`
   (`reg = <0xf800 …>`, devfn 00:1f.0) is what `pci_set_of_node()` matches to the
   LPC bridge. Only that one function is described, because **a PCI device with a
-  DT node loses its ACPI companion** — verified: 00:1f.0 has an `of_node` and no
+  DT node loses its ACPI companion**: verified: 00:1f.0 has an `of_node` and no
   `firmware_node`. The PNP devices under it (UARTs, etc.) are unaffected.
 - **Reaching `gpio_ich`.** mfd-core gives a cell an `of_node` only when the cell
   has an `of_compatible`; `lpc_ich` sets none, hence the one-line
@@ -456,7 +456,7 @@ card.
 **Wired:** `10ec:8168`, driven by Realtek's out-of-tree `r8168` in the vendor
 kernel. Mainline's `r8169` covers this device; that's what openHC uses.
 
-**Wi-Fi:** USB, not PCIe — `0bda:8172` on the internal EHCI root hub, an
+**Wi-Fi:** USB, not PCIe: `0bda:8172` on the internal EHCI root hub, an
 **RTL8192SU**, driven by the in-tree staging driver:
 
 ```
@@ -519,16 +519,16 @@ the app playing to it.
 `board.env`'s outputs into ALSA `dmix` devices (`ohc_analog1`, …) and the input
 into a `dsnoop`, all at 44.1 kHz so nothing resamples, and supervises:
 
-- **Spotify Connect** — one librespot per endpoint
-- **AirPlay** — one shairport-sync (classic AirPlay) per endpoint; each hashes
+- **Spotify Connect**: one librespot per endpoint
+- **AirPlay**: one shairport-sync (classic AirPlay) per endpoint; each hashes
   its device ID from its name, so they are distinct devices
-- **Sendspin** — one `sendspin-cli` per endpoint, on port 8928+n, announced
+- **Sendspin**: one `sendspin-cli` per endpoint, on port 8928+n, announced
   over mDNS for a Sendspin server (Music Assistant) to find; any server on the
   network may play to it (`--allow-unpaired`)
-- **Squeezelite** — one `squeezelite` per endpoint; it finds a Logitech Media
+- **Squeezelite**: one `squeezelite` per endpoint; it finds a Logitech Media
   Server (or Music Assistant's Squeezelite provider) by autodiscovery, under a
   MAC derived from its output, so the server keeps knowing it
-- **Input routes** — `alsaloop` from an input to an output, live
+- **Input routes**: `alsaloop` from an input to an output, live
 
 Any number of endpoints can share an output; they mix. Out of the box only
 AirPlay is on, one endpoint per output. Each kind is switched on or off per
@@ -537,7 +537,7 @@ output in the web UI (an output's **Players**): on adds an endpoint named
 when its list has an endpoint on that output; a kind missing from a saved file
 gets its default (AirPlay on everywhere, the rest off).
 
-The map is **configuration**, so it is REST — the web UI's Audio panel, or:
+The map is **configuration**, so it is REST: the web UI's Audio panel, or:
 
 ```sh
 curl http://<box>/audio/api/audio
@@ -552,7 +552,7 @@ curl -X PUT http://<box>/audio/api/audio/endpoints -H 'content-type: application
 
 What is **running** is live state, on the box's MQTT broker:
 `<base>/state/audio/map` (outputs, inputs, the lists, and every instance with
-its `running` flag). Saved to `/data/ohc/audio.json` — `/data` is the `openhc`
+its `running` flag). Saved to `/data/ohc/audio.json`: `/data` is the `openhc`
 directory on `sda4`, mounted by `S08ohcdata`, because the root here is RAM.
 
 ### HDMI audio
@@ -591,7 +591,7 @@ card0-VGA-1    disconnected
 ```
 
 **Connected, with a zero-byte EDID and exactly one mode.** There is no display
-negotiating anything — the timings come from the **BIOS VBT**, and the LVDS port
+negotiating anything: the timings come from the **BIOS VBT**, and the LVDS port
 is wired to the THS8200/ADV7513 pair. Mainline i915 parses the same VBT, so a
 modern kernel should light this pipe identically with no board code at all.
 
@@ -609,7 +609,7 @@ is free:
   exports `ths8200_set_720P` / `_powerup` / `_powerdown`, driven by
   `c4_vid_conf.ko` (`Intialized to 720p`). Straightforward to redo from
   `/dev/i2c-6`.
-- **ADV7513 is not configured at all — on OS 3.x nothing drives it.**
+- **ADV7513 is not configured at all: on OS 3.x nothing drives it.**
   `c4_adi_hdmi.ko` is only an i2c chardev shim (`ioctl` read/write byte and
   block, major 250, device `c4_adi_7513`). An earlier version of this page said
   `/control4/lib/libvidcfg.so` did the register writes. It does not: that
@@ -621,13 +621,13 @@ is free:
 
   On a live unit the evidence is unambiguous: `/tmp/intel_hdmi`, which
   `ioserver` creates on success, **does not exist**, and `/dev/c4_adi_7513` and
-  `/dev/c4_vid_conf` are **not created as device nodes at all** — despite both
+  `/dev/c4_vid_conf` are **not created as device nodes at all**: despite both
   modules registering char majors (250 and 249). Nothing opens the shim.
 
   **So HDMI output on this board is unproven even under the vendor OS.** The
   component path through the THS8200 is the one that is actually driven, and it
   is driven in-kernel. Getting HDMI under openHC means writing the ADV7513 setup
-  from the datasheet, or recovering the OS 2.10 userspace that had it — mainline's
+  from the datasheet, or recovering the OS 2.10 userspace that had it: mainline's
   `drm/bridge/adv7511` wants a device-tree bridge attachment and cannot bind to
   x86 i915, so it is a userspace i2c job either way.
 
@@ -637,8 +637,8 @@ boot splash has a `/dev/fb0`. That lights the pipe and draws into it; **whether
 a TV sees it is unproven** until the ADV7513 side is written.
 
 :::caution[Two kconfig traps]
-`DRM_FBDEV_EMULATION` selects `FB_CORE`, **not** `FB`, and `FB_DEVICE` — which
-creates `/dev/fbX` — defaults to the value of `FB`. Set only the emulation
+`DRM_FBDEV_EMULATION` selects `FB_CORE`, **not** `FB`, and `FB_DEVICE`, which
+creates `/dev/fbX`: defaults to the value of `FB`. Set only the emulation
 symbol and you get a working framebuffer console with no node for userspace to
 open. And leave `FRAMEBUFFER_CONSOLE` **off**: fbcon clears the framebuffer when
 it takes the surface, which is what ate the EA's first splash.
@@ -646,7 +646,7 @@ it takes the surface, which is what ate the EA's first splash.
 
 ### The output that does work, and how openHC drives it
 
-The THS8200 is configured, in-kernel, at every vendor boot — and the vendor
+The THS8200 is configured, in-kernel, at every vendor boot, and the vendor
 driver exposes its live register state at `/proc/driver/ths8200/dump`. Reading
 that off a working unit gives a **known-good 720p60 register set that was never
 reconstructed from a datasheet**, and every timing in it cross-checks against
@@ -658,7 +658,7 @@ CEA-861 exactly:
 | `DTG1_FRAME_SZ` | `0x27,0xee` | vtotal 750 | 750 |
 | `DTG1_SPEC_A` | `0x28` | hsync 40 | 40 |
 | `DTG1_SPEC_B` | `0x6e` | hfront 110 | 110 |
-| `VERSION` | `0x04` | the chip answering | — |
+| `VERSION` | `0x04` | the chip answering | n/a |
 
 That agreement is what makes the capture trustworthy: it validates both the dump
 and mainline's GPL `ths8200_regs.h`, independently.
@@ -667,7 +667,7 @@ All 138 registers are in `board/hc800/video/ths8200-720p60.regs`, and
 `packages/ths8200` replays them over `/dev/i2c-6` at boot (`S47video`). The
 tool reads `VERSION` first and refuses to write unless it reads `0x04`, so a
 wrong bus or address costs a message rather than 138 stray writes into whatever
-else answers. The register values are data, not compiled in — re-capturing from
+else answers. The register values are data, not compiled in: re-capturing from
 hardware does not mean rebuilding the image.
 
 ### It costs almost nothing to use
@@ -679,7 +679,7 @@ Measured on the live unit, writing a full 1280x720x32 frame to `/dev/fb0`:
 ```
 
 **~8 ms of CPU to repaint the entire screen**, and ~13 ms/frame end to end from
-a RAM source — a ceiling around 77 fps for pure blit. So a splash is free, a
+a RAM source: a ceiling around 77 fps for pure blit. So a splash is free, a
 status screen that repaints on change is unmeasurable, and only something
 *animating* costs real CPU (~24% of one core at 30 fps, for the blit alone).
 Getting pixels onto the panel is not the expensive part; rasterising them is.
@@ -698,7 +698,7 @@ view and puts the splash back, no reboot.
 
 ### Can it run WPE WebKit?
 
-Yes — with one large caveat.
+Yes: with one large caveat.
 
 Mesa 24.0.9's **`i915` gallium driver explicitly claims `0xa001 "Intel(R)
 Pineview"`**, this exact chip. Because Mesa provides real EGL + GBM + dmabuf,
@@ -714,7 +714,7 @@ Two prerequisites are config, not code:
   format-modifier support (Mesa's has it) and on `BR2_PACKAGE_HAS_UDEV`
   (libinput), which the HC-800 has since it moved from busybox mdev to eudev.
 - wpewebkit needs `BR2_TOOLCHAIN_BUILDROOT_CXX`, `BR2_INSTALL_LIBSTDCPP` and
-  `BR2_USE_WCHAR`. Without them kconfig drops wpewebkit **silently** — the build
+  `BR2_USE_WCHAR`. Without them kconfig drops wpewebkit **silently**: the build
   succeeds and the engine is simply absent.
 
 **Keyboards and mice** need nothing of openHC's own: the DRM platform reads them
@@ -727,28 +727,28 @@ the same one as the EAs (see the EA graphics page).
 **The caveat is the fragment shader.** From `i915_screen.c` and `i915_reg.h`,
 i915g offers GLSL **1.20** (GL 2.1 / GLES 2.0), **64 ALU + 32 TEX
 instructions**, 4 texture indirections, **`MAX_CONTROL_FLOW_DEPTH = 0`** (every
-`if` is flattened), **32 vec4 uniforms**, 10 varyings, one render target — and
+`if` is flattened), **32 vec4 uniforms**, 10 varyings, one render target, and
 **vertex shaders run on the CPU** via draw/gallivm. That is Shader-Model-2.0
 class. Simple TextureMapper blits will compile; rounded-rect clips, blurs and
 filters will not.
 
 So build Mesa with **both** `GALLIUM_DRIVER_I915` and `GALLIUM_DRIVER_SWRAST`
 and choose at runtime (`GALLIUM_DRIVER=i915` vs `llvmpipe`). llvmpipe is the
-correctness fallback, but it wants `BR2_PACKAGE_MESA3D_LLVM` — a very long build
-— and the D525 is **SSSE3-only, no SSE4.1/AVX**, 2c/4t at 1.8 GHz. Expect
+correctness fallback, but it wants `BR2_PACKAGE_MESA3D_LLVM`: a very long build,
+and the D525 is **SSSE3-only, no SSE4.1/AVX**, 2c/4t at 1.8 GHz. Expect
 single-digit to low-teens fps at 720p.
 
 ### What Control4 actually shipped
 
 Worth knowing before assuming the GPU was ever exercised: **OS 3.x has no
-graphics stack on this box at all** — no GL, no EGL, no Mesa, no X, no navigator
+graphics stack on this box at all**: no GL, no EGL, no Mesa, no X, no navigator
 process. On-screen was an OS 2.10-and-earlier feature. The 2.10 GPL index
-(`src-2.10.0.540110-res.xml`, 301 entries, and it covers `linux-3.16.38` — this
+(`src-2.10.0.540110-res.xml`, 301 entries, and it covers `linux-3.16.38`, this
 board's kernel) shows the UI stack was **DirectFB 1.4.2 / 1.6 plus GStreamer
 1.10.3**. No Mesa, no X, no EGL anywhere in it. Control4 never used this GPU's
 3D engine; the on-screen navigator was a 2D framebuffer UI.
 
-(Mesa is MIT-licensed and so would not be *obliged* to appear in a GPL drop —
+(Mesa is MIT-licensed and so would not be *obliged* to appear in a GPL drop,
 but DirectFB's presence is the positive evidence, not Mesa's absence.)
 
 ## Everything else that showed up
@@ -767,7 +767,7 @@ but DirectFB's presence is the positive evidence, not Mesa's absence.)
 - **CV1842APAG:** on neither bus (`lspci` and an `i2c-6` scan account for
   everything else), so analog, glue or power, likely in the video path.
   Identifying it needs the silkscreen or tracing.
-- **`flash-bios` in `/etc/init.d`** — the BIOS is field-flashable from Linux on
+- **`flash-bios` in `/etc/init.d`**: the BIOS is field-flashable from Linux on
   this board. Not touched, not needed, and worth remembering as a way to brick a
   unit.
 - **`/proc/config.gz` is present**, which made the vendor's kernel config directly
@@ -786,7 +786,7 @@ but DirectFB's presence is the positive evidence, not Mesa's absence.)
 The HC-800 is the **cheapest board in this repository to bring up**, ahead of even
 the CA-1:
 
-1. **Every driver it needs is mainline and has been for a decade** — `ahci`,
+1. **Every driver it needs is mainline and has been for a decade**: `ahci`,
    `r8169`, `snd_hda_intel`, `i2c_i801`, `lpc_ich`/`gpio_ich`, `iTCO_wdt`, `8250`,
    `ehci`/`uhci`. The only staging component is the USB Wi-Fi. There's no SoC
    resurrection work and no de-device-tree patching. The only board DTS is a

@@ -1,6 +1,6 @@
 ---
 title: EA-3 recon
-description: A live pull off a running EA-3 rev 9 — and why it is much closer to an EA-1 than the matrix used to assume.
+description: A live pull off a running EA-3 rev 9, and why it is much closer to an EA-1 than the matrix used to assume.
 sidebar:
   order: 3
 ---
@@ -46,7 +46,7 @@ warning in the reboot path. Everything checked afterwards was unchanged: switch
 link summary still `0x24`, same IO-MCU images, three user-serial sockets, DSP
 firmware present.
 
-## SoC and memory — identical to the EA1
+## SoC and memory: identical to the EA1
 
 ```
 Intel Atom CE5310 @ 1.20GHz — 2 cores / 4 threads, family 6 model 54, stepping 2
@@ -79,7 +79,7 @@ common.hcfg
 manifest             version strings + md5s
 ```
 
-**No GRUB anywhere** — CEFDK loads the kernel directly, same as the EA1.
+**No GRUB anywhere**: CEFDK loads the kernel directly, same as the EA1.
 
 ## Serial map
 
@@ -138,7 +138,7 @@ name strings are contiguous, the pointers to them form a 16-byte-stride
 | `c4::4ball_red` | 102 | **active low** |
 | `c4::4ball_blue` | 34 | **active low** |
 
-Three of those — 99, 100 and 102 — are **above the 12 lines mainline's
+Three of those, 99, 100 and 102, are **above the 12 lines mainline's
 `gpio-sodaville` exposes** for this controller. That's exactly why the front
 panel was unreachable on a mainline kernel, and why openHC replaces that driver
 with `gpio-intelce`, which exposes 128.
@@ -158,8 +158,8 @@ Wi-Fi    NONE. No ath9k, no /sys/class/ieee80211, no wlan interface.
          The wlan_disable GPIO exists but is shared board support, not a radio.
 ```
 
-The NCP part number can't be read from the host — USB shows only the CP2104
-bridge — so "EM357-class" comes from the peripheral images Control4 ships, not
+The NCP part number can't be read from the host: USB shows only the CP2104
+bridge, so "EM357-class" comes from the peripheral images Control4 ships, not
 from a read of the die.
 
 ## I²C and SPI device map
@@ -225,7 +225,7 @@ hardware lives (see [EA-5](/ea/ea5/)).
 ## What is not yet verified
 
 - **Which physical rear jack maps to which IR channel index.**
-- **The BCM53125 under mainline `b53`/DSA** — `e1000` alone does get a link now.
+- **The BCM53125 under mainline `b53`/DSA**: `e1000` alone does get a link now.
 - **The Zigbee NCP part number** (EM357 vs the EM537 marking on the PCB).
 - **The board-ID strap voltage.** The MCU's selector arithmetic is fully decoded
   and *predicts* ~0.60 V on PB4 for an EA3 and ~0.40 V for an EA1, but no one
@@ -238,5 +238,5 @@ hardware lives (see [EA-5](/ea/ea5/)).
 - the switch's CPU port (**5**, not the IMP at 8), the primary jack (**2**) and
   the second jack (**1**, isolated by the stock configuration);
 - the MCU board-ID selector arithmetic;
-- the contact's wire semantics — a u32 bitmask, EA3's contact is bit 0, closed
+- the contact's wire semantics: a u32 bitmask, EA3's contact is bit 0, closed
   reads 1, and the host must poll.

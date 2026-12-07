@@ -1,6 +1,6 @@
 ---
 title: EA-5
-description: The EA-5 ("garmadon") — what it adds over an EA-3, the audio FPGA, and what openHC does with it so far.
+description: The EA-5 ("garmadon"), what it adds over an EA-3, the audio FPGA, and what openHC does with it so far.
 sidebar:
   order: 3.5
 ---
@@ -21,7 +21,7 @@ what to confirm first.
 | | |
 |---|---|
 | IR | 8 jacks + front blaster + front receiver. **IR 1 and 2 are also serial 3 and 4** |
-| Serial | SERIAL 1/2: two DB9s with flow control — not on the IO-MCU |
+| Serial | SERIAL 1/2: two DB9s with flow control, not on the IO-MCU |
 | Relays / contacts | 4 / 4 |
 | Network | ETHERNET IN + 4-port gigabit switch (BCM53125) |
 | Audio in | 2 stereo analog (AK5388), 2 coax S/PDIF |
@@ -78,8 +78,8 @@ Matrix ports:
 | 0–7 | host playback pairs 0–3 | host capture pairs 0–3 |
 | 8–15 | ADC 1, ADC 2, S/PDIF in 1, S/PDIF in 2 | DSP 1 inputs 1–4 |
 | 16–23 | DSP 1 outputs 1–2, DSP 2 outputs 1–2 | DSP 2 inputs 1–4 |
-| 24–27 | — | DAC 1, DAC 2 |
-| 28–31 | — | S/PDIF out 1, S/PDIF out 2 |
+| 24–27 | n/a | DAC 1, DAC 2 |
+| 28–31 | n/a | S/PDIF out 1, S/PDIF out 2 |
 
 Stock routes every output through a DSP: each ADAU1451 runs two chains, the
 first to its DAC and the second to its S/PDIF out, fed from its ADC, its S/PDIF

@@ -6,7 +6,7 @@ sidebar:
   label: Bring-up
 ---
 
-The HC-250 board lives in `board/hc250/`, standalone — it shares nothing with the
+The HC-250 board lives in `board/hc250/`, standalone, it shares nothing with the
 HC-800 but the IO microcontroller image, so there is no common HC folder.
 
 ## The way in: a RAM boot from a USB stick
@@ -377,8 +377,8 @@ offset. So the diff accepts 108 as well.
 - **MAC:** `smsc911x` reads its address only from DT properties, which this
   U-Boot can't fill. `S05ethaddr` sets it from `eth=` (the script passes U-Boot's
   `${ethaddr}`), falling back to the copy in the board EEPROM at offset 8.
-- **IO:** the `iomcu` feature. The IO-MCU node describes block 1 — four jacks,
-  blaster, receiver, one relay, one contact — so `gpio-ohc-iomcu` names the lines
+- **IO:** the `iomcu` feature. The IO-MCU node describes block 1: four jacks,
+  blaster, receiver, one relay, one contact, so `gpio-ohc-iomcu` names the lines
   and lirc devices exactly as on the HC-800. `firmware-name` is set: the driver
   writes openHC's LM3S1162 image over Control4's 03.26.15 at the first boot
   (8,644 bytes, about 3.5 s), then applies the pin table. A factory restore's
@@ -491,11 +491,11 @@ mV).
 | 7 | ADCIN7 = codec PreDriv.RIGHT (B8) | 558–568 | 1.37 V | **A board signal**, not identified |
 | 8 | VBUS (internal) | 737–917 | 5.0–6.2 V | Does not follow the rear USB 5 V, see below |
 | 9 | VBACKUP (internal) | 0 | 0 | No backup cell |
-| 10 | ICHG (internal) | 1 | — | No charger |
+| 10 | ICHG (internal) | 1 | n/a | No charger |
 | 11 | VAC (internal) | 0 | 0 | No charger input (`twl4030_ac` reads it: offline) |
 | 12 | **VBAT** (internal) | 572–574 | **3.36 V** | The TPS65950's main supply, the 3.3 V rail |
-| 13, 14 | reserved | 24, 5 | — | — |
-| 15 | internal | 1 | — | Nothing |
+| 13, 14 | reserved | 24, 5 | n/a | n/a |
+| 15 | internal | 1 | n/a | Nothing |
 
 ADCIN3–6 share their balls with the USB PHY's carkit/UART pins. The driver
 switches those balls to the MADC at probe (`SEL_MADC_MCPC`).

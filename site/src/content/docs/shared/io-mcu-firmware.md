@@ -70,9 +70,9 @@ stock image's per-board tables and its board-ID strap are not used at all.
 off UART0 and reset it (legacy `RCGC1` bit 0, `SRCR1`) before they jump, so the
 application finds its host link unclocked: the first read of it bus-faults. That
 was the hang on the first run on silicon. The firmware therefore sets the clock
-the way stock and its bootloader do — `SysCtlClockSet(0xC1000550)` on the TM4C
+the way stock and its bootloader do: `SysCtlClockSet(0xC1000550)` on the TM4C
 (PIOSC → PLL → 80 MHz), `RCC = 0x01C002C0` on the LM3S (6 MHz crystal → PLL →
-50 MHz, which is why stock answers `AUTO_BAUD` with 115207) — and clocks, muxes
+50 MHz, which is why stock answers `AUTO_BAUD` with 115207), and clocks, muxes
 and programs UART0 from scratch. The PLL lock is read from `PLLSTAT` on the TM4C,
 not the lock interrupt, which an already-locked PLL never raises again.
 
@@ -274,7 +274,7 @@ container's CRC-16) and writes it through the driver's firmware-upload device,
 A part already on stock is left alone.
 
 - **EA:** last in the finalize boot-init runs, from p1 just unpacked from
-  `recfs.tar.xz` — the openHC kernel there may itself have written openHC's image at
+  `recfs.tar.xz`: the openHC kernel there may itself have written openHC's image at
   probe. A failure there is logged, not fatal: p1 is already stock.
 - **HC-800:** first, before the GRUB one-shot is armed, from the recovery archive
   (`OHC_STOCK_ARCHIVE`, or `OHC_ZIGBEE_STOCK_ARCHIVE`). On failure nothing else

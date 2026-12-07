@@ -1,6 +1,6 @@
 ---
 title: IO as GPIO
-description: The IO microcontroller behind a standard Linux gpiochip — a serdev device bound from the board's firmware (device tree or ACPI), and what userspace sees.
+description: The IO microcontroller behind a standard Linux gpiochip, a serdev device bound from the board's firmware (device tree or ACPI), and what userspace sees.
 sidebar:
   order: 2
 ---
@@ -10,7 +10,7 @@ hang off a companion microcontroller reached over a host UART, speaking the
 [DLE/STX protocol](/shared/io-mcu/).
 
 The obvious way to use that is a daemon that owns the port and offers an API.
-openHC started there, and it works — but it makes every consumer a client of
+openHC started there, and it works, but it makes every consumer a client of
 *our* daemon. Nothing else on the box can close a relay. `gpioset` cannot.
 Home Assistant's stock GPIO integration cannot. Every integration has to be
 written against openHC specifically.
@@ -40,14 +40,14 @@ gpiochip1 - 8 lines:
 ```
 
 `iod` is now a **layer on top of this**, not a replacement for it. It still
-provides the MQTT surface, the retained state, the settings and the config GUI —
+provides the MQTT surface, the retained state, the settings and the config GUI,
 but it reaches the hardware through `/dev/gpiochipN` like anything else would.
 
 **There is no longer a fallback.** iod used to carry its own DLE/STX
 implementation for boards whose kernel had no driver, and that path is gone: two
 implementations of one wire format drift apart, and the second one is always the
 one nobody tests. If the driver has not bound the part, iod says so and serves
-capabilities, and no relay or contact works — which is the truth, and better than
+capabilities, and no relay or contact works, which is the truth, and better than
 a daemon quietly fighting the kernel for the same UART.
 
 ## The whole chain
@@ -70,7 +70,7 @@ a daemon quietly fighting the kernel for the same UART.
 ```
 
 Each layer is replaceable and none is privileged. `gpioset` and iod are peers.
-The config GUI has no special access — it is an MQTT client, and its commands
+The config GUI has no special access, it is an MQTT client, and its commands
 are the ones an automation would send.
 
 **iod does not hold the lines.** It requests, acts and releases for every
@@ -82,7 +82,7 @@ no more open than when a daemon owned the serial port.
 
 Line names, MQTT topics, the GUI and the serial WebSocket path all count from
 **1**, because that is what is printed on the back of the box. Zero-based
-indices survive only where they are genuinely offsets — the gpiochip line
+indices survive only where they are genuinely offsets: the gpiochip line
 offset, and the selector on the wire. See [How IO is named](/shared/io-naming/)
 for the convention this is part of, and which boards meet it.
 
@@ -94,8 +94,8 @@ answer.
 ## Bound by firmware, as a serdev device
 
 `serdev` is the kernel's way for a driver to claim a UART instead of leaving it
-to userspace. Its devices are **enumerated by firmware** — a device tree node or
-an ACPI device that says "there is a thing on this port" — so every board with
+to userspace. Its devices are **enumerated by firmware**: a device tree node or
+an ACPI device that says "there is a thing on this port", so every board with
 an IO microcontroller describes it, with what sits behind it, and the driver
 binds it at boot. Nothing in userspace attaches anything, and the UART has no
 `/dev/ttyS*` of its own: a UART with a serdev child belongs to that driver.
@@ -132,7 +132,7 @@ the identical driver code.
 
 Why not the HC-800's device tree, which names its GPIO and LEDs? A device is
 described where its parent is, and this UART's parent is ACPI. Moving the UART
-itself into the tree would cost its interrupt — on an x86 box whose interrupts
+itself into the tree would cost its interrupt: on an x86 box whose interrupts
 belong to ACPI a tree-described UART is timer-polled, roughly every 8 ms, and a
 16550A at 115200 fills its 16-byte FIFO in under 2 ms, so every IR capture
 would overrun. The EA's UARTs are tree nodes and polled already (their
@@ -179,12 +179,12 @@ registered (see [hardware from the kernel](/shared/hardware-from-the-kernel/)).
 |---|---|---|---|
 | HC-800 | 4 | 4 | 8 |
 | EA3 | 1 | 1 | 2 |
-| EA1 | 0 | 0 | **none — IR and serial only** |
-| CA-1 | — | — | no IO microcontroller at all |
+| EA1 | 0 | 0 | **none: IR and serial only** |
+| CA-1 | n/a | n/a | no IO microcontroller at all |
 | IO Extender V1 | 8 | 8 | native SoC GPIO; this driver is not involved |
 
 The EA1 is worth calling out. It has an IO microcontroller, and it has no relays
-or contacts — its IO is two MCU-routed UARTs and the IR jacks. The driver
+or contacts, its IO is two MCU-routed UARTs and the IR jacks. The driver
 registers no gpiochip for a part with no lines, but still brings up the IR
 emitters, the receiver and `/dev/ttyOHC0..1`. The EA1's win from moving this
 into the kernel is not GPIO; it is the IR and serial work.
@@ -195,7 +195,7 @@ into the kernel is not GPIO; it is the IR and serial work.
 `RELAY_TOGGLE`, so the driver reads first and toggles only on a mismatch. That
 is not tidiness: `gpiod_set_value()` is expected to be idempotent, and a
 toggle-only implementation would invert a relay every time something wrote the
-value it already had — including a retained MQTT message replayed on a broker
+value it already had: including a retained MQTT message replayed on a broker
 reconnect.
 
 **Contacts have no notification.** The protocol has no unsolicited push for
@@ -215,8 +215,8 @@ talking is a chip whose every read is a lie, and it would be indistinguishable
 from working hardware right up until somebody trusted a contact.
 
 :::caution[A wedged microcontroller is a real failure mode]
-A malformed IR payload has been observed to stop the part answering *anything* —
-relays, contacts, identify — and it does not recover on its own, through a
+A malformed IR payload has been observed to stop the part answering *anything*:
+relays, contacts, identify, and it does not recover on its own, through a
 detach and re-attach, or through a reboot. Pulsing the documented reset GPIO did
 not revive it either, at either polarity. But that pulse went in under a bound
 driver, which leaves the part in a bootloader it can no longer talk to (above),
@@ -251,7 +251,7 @@ rc7	openHC IR front receiver
 ```
 
 :::note[`ir-ctl` is not in the image]
-The nodes are standard, so the standard tools work — but `v4l-utils` needs a C++
+The nodes are standard, so the standard tools work, but `v4l-utils` needs a C++
 toolchain the HC-800 image does not build, and forcing one on for a debug
 utility is a poor trade. iod drives lirc directly with the same ioctls. Install
 `v4l-utils` on any board whose toolchain has it, or use `ir/N/send` over MQTT.
@@ -261,7 +261,7 @@ The alternative was one device plus `LIRC_SET_TRANSMITTER_MASK`, and it is worth
 saying why that was rejected. The mask makes the output port a **mode** rather
 than an address: a caller sets it, then transmits, and a second process that
 sets the mask in between silently redirects the first one's code to the wrong
-jack. Choosing the port by choosing the device removes the window entirely —
+jack. Choosing the port by choosing the device removes the window entirely,
 which the hardware allows, because the firmware carries the output mask in the
 same frame as the durations. There is no port state on the part to preserve.
 
@@ -272,14 +272,14 @@ an honest `ENOTTY` instead of radiating out of jack 1.
 ### The numbers are stable in practice, not by construction
 
 Worth being precise, because "use the name" can sound like hand-waving. The
-driver registers its devices from a single work item in a fixed order — out 1
-through out N, the blaster, then the receiver — so their order relative to each
+driver registers its devices from a single work item in a fixed order: out 1
+through out N, the blaster, then the receiver, so their order relative to each
 other never changes. What is not ours to fix is the **base**: rc-core allocates
 the first free minor from one IDA shared by every rc driver in the kernel, and a
 driver cannot ask for a particular number. Plug in a USB IR receiver that probes
 first and every one of ours shifts by one.
 
-So the fix is a stable *path*, which is what `/dev/ohc/ir/*` is — see
+So the fix is a stable *path*, which is what `/dev/ohc/ir/*` is: see
 [How IO is named](/shared/io-naming/). iod does not use those symlinks to *find*
 anything: it reads `DEV_NAME` from sysfs, which is true whether or not udev ran,
 and reads the links only to report the friendlier path.

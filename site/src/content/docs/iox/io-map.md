@@ -9,7 +9,7 @@ Authoritative map of the on-board IO, from the DM355 technical reference manual
 (sprufb3), the vendor `board-hammer.c`, and live bring-up. GIO*n* = DM355 GPIO *n*
 = `gpiochip0` line *n* in libgpiod. **All confirmed on hardware unless noted.**
 
-## Pin mux — set this first, or nothing below works
+## Pin mux: set this first, or nothing below works
 
 These pins are shared with the (unused) camera and video ports, and **U-Boot
 leaves them muxed to video.** On GPIO they therefore do nothing at all, silently,
@@ -23,7 +23,7 @@ because the pin isn't connected to the GPIO block.
 The field layout is **mainline's own `dm355_pins[]` table** (`arch/arm/mach-davinci/dm355.c`,
 last present in v6.1), which is more precise than reading it off the TRM by hand.
 Each entry is `MUX_CFG(soc, name, reg, bit, mask, mode)` where `mode` is the value
-that selects the **peripheral** — so zero selects GPIO, and every video field here
+that selects the **peripheral**, so zero selects GPIO, and every video field here
 is two bits wide with `01` = peripheral:
 
 | Reg | Bits | Field | Carries |
@@ -34,7 +34,7 @@ is two bits wide with `01` = peripheral:
 | PINMUX0 | 11–14 | `VIN_CAM_HD`, `VIN_CAM_VD`, `VIN_CAM_WEN`, `VIN_PCLK` | GIO82–85 = contacts 3–6 (one bit each) |
 | PINMUX1 | 8–15 | `VOUT_COUTH_EN` | includes GIO75/76 (data/link LEDs) |
 | PINMUX1 | 16 | `VOUT_HVSYNC` | unidentified |
-| PINMUX1 | **17** | *(in no published table)* | GIO71 = **contact1** — SET this bit |
+| PINMUX1 | **17** | *(in no published table)* | GIO71 = **contact1**: SET this bit |
 | PINMUX1 | 18–19 | `VOUT_FIELD` | GIO70 = **contact2** |
 
 :::note[PINMUX1 bits [5:0] go to GPIO too]
@@ -53,7 +53,7 @@ open terminal reading high (the inputs are pulled up, so contacts are active-low
 :::tip[contact1 is PINMUX1 bit 17, which is in no table]
 Mainline's `dm355_pins[]` documents bit 16 (`VOUT_HVSYNC`) and bits 18–19
 (`VOUT_FIELD`) and **nothing between them**, so bit 17 reads as reserved. It is
-not — setting it routes GIO71 to the GPIO block, and with it set all eight
+not: setting it routes GIO71 to the GPIO block, and with it set all eight
 contacts read correctly.
 
 Found by sweeping every bit of both registers on a live board while watching
@@ -64,7 +64,7 @@ GIO71 at 0.
 Two things made this hard to see. The pins are shared with the SoC's VPFE/VPBE
 peripherals even though **this board has no video at all**, so "muxed to video"
 never meant a video feature existed. And the polarity is not uniform: the video
-fields are 2 bits with `01` = peripheral, so clearing selects GPIO — but
+fields are 2 bits with `01` = peripheral, so clearing selects GPIO, but
 `VOUT_HVSYNC` at bit 16 is a 1-bit field whose mode **0** is the peripheral.
 Clearing "more" bits therefore selected *more* video, not less.
 
@@ -73,7 +73,7 @@ is RAM-only and nothing is flashed, so the worst a wrong pin-mux write can do is
 require a power cycle.
 :::
 
-## Relays (8) — confirmed clicking
+## Relays (8): confirmed clicking
 
 `gpiochip0` lines **88–95** (relay1..relay8), active high (1 = energized). Direct
 SoC GPIO, no driver needed.
@@ -124,14 +124,14 @@ relays are bits 24–31.
 
 :::danger[There's no software verification of an output]
 **DM355 GPIO `IN_DATA` does not read back output pins.** A line being driven high
-reads as 0 on the input register — GPIO 101 also reads IN = 0 while driven. So
+reads as 0 on the input register: GPIO 101 also reads IN = 0 while driven. So
 confirming a relay needs ears and confirming an LED needs eyes. Every "is it
 working" question on this board is answered by a human in the room.
 
 `tools/ioxv1-iotest.sh` is the harness for walking through them.
 :::
 
-## Ethernet — working
+## Ethernet: working
 
 `dm9000` → `eth0`. IRQ = GIO1 (rising edge), reset = GIO101, MAC forced to
 `00:0f:ff:18:21:9c` because the part has no EEPROM.
@@ -164,7 +164,7 @@ To talk to a port from a PC, use a full **3-wire null-modem** cable (TX↔RX
 crossed, GND to GND). A cable that carries only one direction makes the port
 look half-dead when nothing in openHC is wrong.
 
-## IR-out (8) — FPGA
+## IR-out (8): FPGA
 
 Two engines at `0x04000220` and `0x04000230`, either of which can drive any of the
 eight jacks through its output-enable mask. `ohc-iox-irout.c` registers one lirc
@@ -202,7 +202,7 @@ bitstream clocked into a part that was never reset, reported as the thoroughly
 misleading `DONE never rose`.
 
 Diagnose it with the fact that **DM355 `IN_DATA` reflects pins that are being
-DRIVEN**, not only pins configured as inputs — so a pin that is correctly muxed
+DRIVEN**, not only pins configured as inputs, so a pin that is correctly muxed
 reads back what you drive onto it, and one that is muxed away reads 0 forever:
 
 ```sh
@@ -212,7 +212,7 @@ devmem 0x01c67090 32 $((1<<2))          # drive high
 devmem 0x01c67098 32                    # IN: bit 2 set?  if not, it is muxed away
 ```
 
-**SETTLED from the vendor OS** — booted the stock Control4 image (which has the
+**SETTLED from the vendor OS**: booted the stock Control4 image (which has the
 FPGA working) and read the registers with its own `peeknpoke`:
 
 | Register | Vendor value | What it does |
@@ -225,7 +225,7 @@ FPGA working) and read the registers with its own `peeknpoke`:
 
 `PINMUX0 = 0` is the whole answer for the config pins. The sweeps missed
 M2/M0/DIN because they toggled one bit at a time while holding `0x15`, and each
-config pin needs its entire 2-bit CINL field cleared — `0x15` kept the low bit
+config pin needs its entire 2-bit CINL field cleared: `0x15` kept the low bit
 of three of those fields set the whole time. Zeroing the register clears all
 four fields together.
 
@@ -233,14 +233,14 @@ The GPIO banks on the live vendor system confirm what that buys: M2 (GIO55) and
 M0 (GIO57) driven high for slave-serial mode, CCLK (GIO96) an output, PROG_B
 (GIO98) an output, DONE (GIO97) reading **high** (the part is configured), and
 INIT_B (GIO7) readable. `/proc/iomem` shows `c4fpga` at `0x04000200`, `c4irout`
-at `0x220`/`0x230`, and four `c4serial` at `0x240`/`250`/`260`/`270` — every
+at `0x220`/`0x230`, and four `c4serial` at `0x240`/`250`/`260`/`270`: every
 address in our device tree, validated against the vendor's own driver layout.
 `/proc/tty/driver/serial` lists all four as `16550A`, which confirms reg-shift 0.
 
 ### The bitstream is not the problem, and here is how to be sure
 
 `fpga_fw.bin` lives at **`/control4/lib/fpga/fpga_fw.bin`** on the vendor root
-filesystem and is **169,216 bytes** — exactly the XC3S250E bitstream size from
+filesystem and is **169,216 bytes**: exactly the XC3S250E bitstream size from
 DS312. It is a headerless `.bin` (no ASCII `.bit` header), and its own
 configuration packets confirm every assumption the loader makes:
 
@@ -255,7 +255,7 @@ FDRI + 42194 words of frame data
 
 Two of those matter. `IDCODE 0x01c1a093` is the XC3S250E's JTAG IDCODE, so the
 file matches the part on the board. And **`StartupClk=CCLK`** means the start-up
-sequence runs on the clock a slave-serial load already provides — so `DONE`
+sequence runs on the clock a slave-serial load already provides, so `DONE`
 failing to rise can never be blamed on a clock-source mismatch.
 
 Decode it with the **Spartan-3 register map** (`CMD=4, COR=9, FLR=0xB,
@@ -264,7 +264,7 @@ write as `CBC` and the CMD writes as `FDRO`, which looks like a corrupt file.
 
 :::danger[devmem cannot tell you whether the FPGA is alive]
 busybox `devmem` maps `/dev/mem`, and that mapping is **cached**. Writing a byte
-dirties a cache line and reading it back hits that line — so every offset in the
+dirties a cache line and reading it back hits that line, so every offset in the
 FPGA window looks like working storage even with nothing driving the bus at all.
 The giveaway is that a *fresh* read of the same offsets returns a constant.
 
@@ -272,12 +272,12 @@ Read the window from inside a driver through `ioremap` instead, which is
 uncached. `ohc-iox-fpga` exposes exactly that as its `window` sysfs attribute.
 :::
 
-**The loader does not have to be written from scratch — Control4 published it.**
+**The loader does not have to be written from scratch: Control4 published it.**
 `cmd_c4fpga.c` and `c4fpgaldr.c` are in `u-boot-1.2.0.tgz+patches.tar.gz`
 (`patches/uboot-video-fpga.patch`), GPL, complete. That copy is for a different
 board so its GPIO numbers are another product's, but the sequence is the whole
 answer: drive M2/M0 high, PROG_B high → 20 µs → low, 200 µs settle, check INIT_B
-is high, then per byte send bits **MSB first** — DIN, CCLK low, CCLK high — and
+is high, then per byte send bits **MSB first**, DIN, CCLK low, CCLK high, and
 when the bitstream is done clock **12 dummy cycles** and read DONE.
 
 :::caution[INIT_B is GIO7, and so is the UART interrupt]
@@ -291,7 +291,7 @@ usable IRQ.
 `davinci-i2c` at 400 kHz, bus 1: a 24c08 EEPROM at `0x50`. The temperature sensor
 is behind the FPGA.
 
-## Where the vendor source is — and what is missing from it
+## Where the vendor source is, and what is missing from it
 
 Control4's GPL drops are still live, old-scheme, on their CDN:
 
@@ -305,8 +305,8 @@ identical DM355 sources. The two that matter:
 
 | Package | What is in it |
 |---|---|
-| `linux-davinci-2.6.28-rc8+patches.tar.gz` | `patches/2.6.32/arch-arm-mach-davinci-board-hammer_c.patch` — **the board file**, and the source of nearly every number on this page |
-| `u-boot-1.2.0.tgz+patches.tar.gz` | `patches/uboot-video-fpga.patch` — the complete Xilinx slave-serial loader |
+| `linux-davinci-2.6.28-rc8+patches.tar.gz` | `patches/2.6.32/arch-arm-mach-davinci-board-hammer_c.patch`: **the board file**, and the source of nearly every number on this page |
+| `u-boot-1.2.0.tgz+patches.tar.gz` | `patches/uboot-video-fpga.patch`: the complete Xilinx slave-serial loader |
 
 `board-hammer.c` gives, verbatim: relays `GIO88–95` active-high named `relay1..8`;
 contacts named `contact1..8` on `GIO71, 70, 82, 83, 84, 85, 86, 87` (note the
@@ -316,13 +316,13 @@ reversal at the front); `c4serial_fpga_resource` = the four UART windows plus
 `recovery-btn` on `GIO8`; the PWM LED names; and the full NAND partition table.
 
 :::danger[The IO drivers themselves are NOT in the drop]
-`c4fpga-drivers.patch` adds `drivers/control4/Kconfig` and `Makefile` — which name
-`c4fpga.o c4gpio.o c4irout.o c4serial.o` — and **no `.c` files for any of them**.
+`c4fpga-drivers.patch` adds `drivers/control4/Kconfig` and `Makefile`, which name
+`c4fpga.o c4gpio.o c4irout.o c4serial.o`, and **no `.c` files for any of them**.
 Neither kernel package contains `drivers/control4/*.c`, and neither does
 `all_current_patches.tar.gz` (that one is MontaVista's, not Control4's).
 
 So the FPGA register semantics for IR and the UART clock cannot be read out of the
 published source. They have to come off a unit: `c4irout.ko` and `c4serial.ko` on
 the stock NAND rootfs, disassembled. Do not spend another evening searching the
-CDN for them — this page is the record that they are not there.
+CDN for them, this page is the record that they are not there.
 :::

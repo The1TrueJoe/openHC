@@ -1,12 +1,12 @@
 ---
 title: IO Extender V1
-description: The TI DaVinci DM355 "hammer" board — the one with real on-board IO, and an SoC mainline deleted.
+description: The TI DaVinci DM355 "hammer" board, the one with real on-board IO, and an SoC mainline deleted.
 sidebar:
   order: 1
   label: Overview & recon
 ---
 
-The Control4 IO Extender V1 — "Control4 DM355 I/O Bar", board codename
+The Control4 IO Extender V1: "Control4 DM355 I/O Bar", board codename
 **`hammer`**, is the board this project started for. It is also the only one
 whose SoC no longer exists in mainline Linux.
 
@@ -33,19 +33,19 @@ ICMP ping is flaky or fails on these units; SSH works regardless.
 
 Unlike the EA and HC families, **there's no companion microcontroller.** Relays,
 contacts, buttons and LEDs are plain SoC GPIO, so driving them needs no driver at
-all — just libgpiod. Only the serial ports and IR outputs sit behind an FPGA.
+all: just libgpiod. Only the serial ports and IR outputs sit behind an FPGA.
 
 | Function | Count | How |
 |---|---|---|
-| Relays | 8 | SoC GPIO 88–95, active high — **confirmed clicking** |
+| Relays | 8 | SoC GPIO 88–95, active high: **confirmed clicking** |
 | Contacts | 8 | SoC GPIO 70, 71, 82–87 |
-| IR out | 8 | FPGA at `0x04000220` / `0x04000230` — **blocked, FPGA unprogrammed** |
-| RS-232 | 4 | 16550A UARTs **inside the FPGA** — **blocked, same reason** |
+| IR out | 8 | FPGA at `0x04000220` / `0x04000230`: **blocked, FPGA unprogrammed** |
+| RS-232 | 4 | 16550A UARTs **inside the FPGA**: **blocked, same reason** |
 
 Video-sense hardware is not shipped on this unit.
 
-The stock system exposes the IO through Control4's own drivers —
-`/sys/class/c4relay/rlyN/state`, `/sys/class/c4contact/cntN/state` — which is a
+The stock system exposes the IO through Control4's own drivers:
+`/sys/class/c4relay/rlyN/state`, `/sys/class/c4contact/cntN/state`, which is a
 perfectly reasonable path if you only want to replace userspace. openHC replaces
 the kernel.
 
@@ -71,8 +71,8 @@ the interrupt controller.
 
 ## Flash: dual-bank plus recovery
 
-The unit boots bank 1. All the MTD tools are already on the box —
-`flash_erase`, `nandwrite`, `flashcp`, `fw_setenv` — and dual banks plus a
+The unit boots bank 1. All the MTD tools are already on the box:
+`flash_erase`, `nandwrite`, `flashcp`, `fw_setenv`, and dual banks plus a
 recovery image mean **brick risk is low even for a bad flash**.
 
 Better still, nothing needs to be flashed during bring-up. See below.
@@ -113,7 +113,7 @@ point-to-point adapter and no U-Boot prompt**.
 
 This exists because USB ports are scarce in practice: with several hardware
 projects running at once, a USB-Ethernet adapter and a USB-UART cannot both be
-assumed available. The end goal is a **pure network** bring-up — netconsole over
+assumed available. The end goal is a **pure network** bring-up: netconsole over
 the on-board Ethernet plus SSH, so debugging visibility never depends on a UART.
 
 To boot **stock** without a U-Boot prompt, serve the stock kernel instead: dump
@@ -156,7 +156,7 @@ Without it `gpioset`, `gpioget` and `gpioinfo` all return `EINVAL`, tools that
 look broken against a kernel that's fine. Legacy sysfs GPIO additionally needs
 `GPIO_SYSFS_LEGACY`.
 
-The serial console on this unit is **read-only** — TX isn't wired, so the login
+The serial console on this unit is **read-only**: TX isn't wired, so the login
 getty respawns on floating-RX noise. Cosmetic, but it also means U-Boot can't be
 interrupted from serial here.
 
@@ -201,7 +201,7 @@ that *was* published, but it is worth recording plainly. See
 
 ## Pages
 
-- [IO map](/iox/io-map/) — the authoritative pin and register map,
+- [IO map](/iox/io-map/): the authoritative pin and register map,
   including the pinmux writes without which none of the GPIO does anything.
 - [The 7.1 kernel port](/iox/kernel-port/), what had to be resurrected,
   and the patch-by-patch log.

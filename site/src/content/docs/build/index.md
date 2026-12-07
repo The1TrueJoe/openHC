@@ -75,7 +75,7 @@ settings simply by coming after them, and each board file stays a short list of
 genuine differences rather than a full copy that drifts.
 
 The same layering applies to the kernel: `common.fragment`, then the model's
-and board's fragments, then per-feature fragments. Ordering matters and has bitten before — the
+and board's fragments, then per-feature fragments. Ordering matters and has bitten before: the
 [SGX feature](/ea/graphics/) sets `CONFIG_DRM=y` while `common.fragment`
 sets `# CONFIG_DRM is not set`, and it works only because feature fragments are
 appended *after* the board file.
@@ -136,7 +136,7 @@ The move also changed configuration:
 ## Parallelism and memory
 
 `build/build.sh` caps Buildroot's parallelism by the VM's RAM at roughly
-2.5 GB per job. If the toolchain still gets OOM-killed — Docker Desktop defaults
+2.5 GB per job. If the toolchain still gets OOM-killed: Docker Desktop defaults
 to a small VM and GCC's big translation units are memory-hungry, force it down:
 
 ```sh
@@ -149,9 +149,9 @@ make image BOARD=ea3-v2 JOBS=1
 
 | Board | Artifacts |
 |---|---|
-| EA family | `bzImage`, `rootfs.cpio.gz`, `rootfs.ext2`, and `openhc-<board>-kernel.img` — the bzImage wrapped in the CEFDK container |
+| EA family | `bzImage`, `rootfs.cpio.gz`, `rootfs.ext2`, and `openhc-<board>-kernel.img`: the bzImage wrapped in the CEFDK container |
 | CA-1 | `openhc-ca1-zImage`, a DTB, a `boot.scr` |
-| HC-800 | `openhc-bzImage`, `openhc-initrd.gz`, and `menu.lst.openhc` — the GRUB stanza to paste in |
+| HC-800 | `openhc-bzImage`, `openhc-initrd.gz`, and `menu.lst.openhc`: the GRUB stanza to paste in |
 | IOX v1 | a legacy `uImage` with an appended DTB |
 
 The per-board `post-image.sh` scripts also **print the exact install steps** for
@@ -160,7 +160,7 @@ the boards whose install is manual. On the HC-800 in particular, running
 
 ## The dashboard
 
-`webd` — a Rust server with an embedded React UI, is built on the host rather
+`webd`: a Rust server with an embedded React UI, is built on the host rather
 than in the container, because it cross-compiles with `rust-lld` and needs no
 cross-binutils:
 
@@ -217,8 +217,8 @@ The images workflow runs Buildroot **directly on the runner** rather than throug
 the Dockerfile, deliberately: the Dockerfile keeps sources off a developer's
 machine, but in CI it actively hurts, because Buildroot's `dl/` and `output/` live
 in BuildKit cache mounts and cache mounts aren't exported by any GitHub cache
-backend. Run it natively and `actions/cache` can hold the one thing worth holding
-— the ~GB of upstream tarballs every board re-downloads, keyed so every matrix
+backend. Run it natively and `actions/cache` can hold the one thing worth holding:
+the ~GB of upstream tarballs every board re-downloads, keyed so every matrix
 job hits the same entry.
 
 The EA boards share one toolchain. They are the same target (x86_64 Bonnell,

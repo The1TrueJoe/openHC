@@ -54,7 +54,7 @@ register as a carrier prescaler, and never wrote OE, so nothing ever radiated.
 ## Why this matters
 
 It is enough to write an openHC IR driver that speaks to the real FPGA registers
-and replaces the vendor `c4irout` entirely — no vendor blob, no guessing. The
+and replaces the vendor `c4irout` entirely: no vendor blob, no guessing. The
 [bitstream loader](/iox/io-map/) and the [own-Verilog question](/iox/fpga-replacement/)
 are separate; this is purely the software interface to the IR hardware once the
 FPGA is configured.

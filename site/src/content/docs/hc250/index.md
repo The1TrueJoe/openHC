@@ -1,6 +1,6 @@
 ---
 title: HC-250
-description: A live pull off a stock HC-250 rev 8 — an OMAP36xx built from TI's OMAP3 EVM, with an LM3S1162 IO-MCU and a USB-stick way in.
+description: A live pull off a stock HC-250 rev 8, an OMAP36xx built from TI's OMAP3 EVM, with an LM3S1162 IO-MCU and a USB-stick way in.
 sidebar:
   order: 1
   label: Overview & recon
@@ -11,7 +11,7 @@ as root, plus Control4's own GPL U-Boot and X-Loader patches. Nothing on the uni
 was written or reset.
 
 The HC-250 is **not** a smaller HC-800. The HC-800 is an x86 PC; the HC-250 is a
-TI **OMAP36xx** ARM board that Control4 derived from TI's OMAP3 EVM — its U-Boot
+TI **OMAP36xx** ARM board that Control4 derived from TI's OMAP3 EVM, its U-Boot
 still sets `MACH_TYPE_OMAP3EVM`, and the Ethernet, PMIC and MMC wiring follow the
 EVM. The only thing the two share is the IO microcontroller image.
 
@@ -51,7 +51,7 @@ the DSP. So: **DM3730 / OMAP3630 class.** The exact part needs `CONTROL_IDCODE`
 (`md 4830a204 1` in U-Boot); `/dev/mem` refuses IO reads on this kernel and the
 boot log scrolls out of the ring buffer within seconds (see NAND below).
 
-Companion: **TPS65950** (TWL4030 family) on I2C1 @0x48–0x4b — power, RTC, USB
+Companion: **TPS65950** (TWL4030 family) on I2C1 @0x48–0x4b: power, RTC, USB
 PHY, audio codec, MADC, 18 GPIOs.
 
 ## Storage
@@ -80,7 +80,7 @@ A/B systems (`bootsystem=0` on this unit) plus a recovery pair that factory
 restore copies over the active one.
 
 **The NAND is worn.** Every read of the rootfs logs a stream of corrected
-single-bit errors — the same bits each time, so they are stuck cells, not read
+single-bit errors: the same bits each time, so they are stuck cells, not read
 disturb, and BCH4 still corrects them all. Treat it as fragile: openHC does not
 write it. A full ECC-corrected dump (no OOB) was taken before anything else.
 
@@ -106,7 +106,7 @@ bootmmc   = ... fatload mmc 1 ${bootload} uImage; bootm ${bootload}
 ```
 
 **A FAT USB stick holding a U-Boot script called `c4test.img` is run before
-anything else** — before the boot counters (`c4sys init`) and before the 300 s
+anything else**, before the boot counters (`c4sys init`) and before the 300 s
 watchdog is armed. That is the no-serial way in; see [Bring-up](/hc250/bring-up/).
 
 What gates it, from Control4's GPL `0021-uboot-mfg-test-usb-support.patch`:
@@ -114,7 +114,7 @@ What gates it, from Control4's GPL `0021-uboot-mfg-test-usb-support.patch`:
 - `c4sys usbcheck` is true only when the **ID button is held at power-on** (board
   revision 6 or later; this is 8). Held for a second, it also switches on the rear
   USB 5 V (TWL GPIO 7 → TPS2553).
-- **Factory restore is a different input** — OMAP GPIO 23, active-high, held 4 s
+- **Factory restore is a different input**: OMAP GPIO 23, active-high, held 4 s
   through `restorecheck`. Holding ID cannot trigger it.
 - **Holding ID for 7 s into `c4sys init` is "Clean Start"**: it erases the
   `jffs2` and `internal` partitions (the controller's configuration). Release ID
@@ -132,12 +132,12 @@ From `/proc/iomem`, `/sys`, and the GPIO table under debugfs:
 | Ethernet | **LAN9220** (smsc911x) on GPMC CS5 @`0x2c000000`, IRQ GPIO 27 level-low, reset GPIO 177 |
 | I2C1 (2.6 MHz) | TPS65950 @48–4b, 24C02-class EEPROM @50 (c4sys boot counters at 0–5, MAC at 8) |
 | I2C2 (400 kHz) | THS8200 @21, ADV7513 @39 (IRQ GPIO 19) |
-| MMC1 | 4-bit, card detect on TWL GPIO 0 (reads empty) — the interior SD, most likely |
+| MMC1 | 4-bit, card detect on TWL GPIO 0 (reads empty): the interior SD, most likely |
 | MMC2 | Wi-Fi SDIO behind a level shifter (`sdmmc2_dat4-7` as direction lines); `wifi_reset` = GPIO 176 (held low), `wifi_carddetect` = GPIO 101 (driven low), CD in = GPIO 94 |
 | USB | MUSB OTG through the TPS65950 PHY; 5 V switch on TWL GPIO 7, its fault on TWL GPIO 6 |
 | 12 V | GPIO 104 driven high, fault input GPIO 110 (vendor `tps2533` driver) |
 | Buttons | ID = GPIO 22 (active-low, `gpio-keys`) |
-| LEDs | power GPIO 111, data 178, link 182, Wi-Fi red/yellow/blue 179/180/181 — **all active-low** |
+| LEDs | power GPIO 111, data 178, link 182, Wi-Fi red/yellow/blue 179/180/181: **all active-low** |
 | Audio | TPS65950 codec (card `magneto`: DAC2 → headset/line out, TX1 analog in) + HDMI audio over McBSP4 (card `magneto-hdmi`) |
 | Video | DSS DPI → ADV7513 (HDMI) and THS8200 (component), `omapfb.mode=dvi:1280x720-24@60` |
 
@@ -147,7 +147,7 @@ loaded on this unit: the radio is held in reset, which is why MMC2 is empty.
 ## IO: the LM3S1162, block 1
 
 Same part and the **same `IoProcMultiConfig1162` image** as the HC-800; the board
-strap selects **config block 1** (inferred — the strap voltage is unmeasured, but
+strap selects **config block 1** (inferred: the strap voltage is unmeasured, but
 block 1 matches the HC-250's I/O exactly). Decoded with the HC-800's layout; full
 table in [IO-MCU pin map](/shared/io-mcu-pinmap/):
 
@@ -156,17 +156,17 @@ table in [IO-MCU pin map](/shared/io-mcu-pinmap/):
 - front IR receiver on PD4;
 - **one relay (PE0), one contact (PE1)**;
 - two MCU serial ports, UART1 (PD2/PD3) and UART2 (PG0/PG1), each with **one**
-  serial-enable line (PB0, PB1) — jacks 1 and 2 are the combo IR/serial jacks.
+  serial-enable line (PB0, PB1): jacks 1 and 2 are the combo IR/serial jacks.
 
 ## Control4's GPL source
 
 From `http://update.control4.com/open_src/2.9.0.525559-res/src/` (the index is
 `src-2.9.0.525559-res.xml` in that directory; the 2.10.6 directory 403s):
 
-- `u-boot-2011.03+patches.tar.gz` — **the magneto board**, its pin mux
+- `u-boot-2011.03+patches.tar.gz`: **the magneto board**, its pin mux
   (`0007-uboot-magneto-mux-config`), c4sys (counters, restore, `usbcheck`), the
   EEPROM layout, BCH4 NAND.
-- `x-load-omap3-1.51.tgz+patches.tar.gz` — magneto X-Loader.
+- `x-load-omap3-1.51.tgz+patches.tar.gz`: magneto X-Loader.
 - **No magneto kernel.** `linux-omap-2.6.32+patches` in the same drop is the
   "Badger" touchscreen platform. The HC-250's board file and its `magneto` ASoC
   machine driver are not published, which is why the pin map above came off a
@@ -177,6 +177,6 @@ From `http://update.control4.com/open_src/2.9.0.525559-res/src/` (the index is
 - Exact SoC (`CONTROL_IDCODE`) and whether it is a GP or HS part.
 - Which MMC the interior SD card is on, and why stock never sees it.
 - The Wi-Fi module (RF can marked `GB9619 T10F4010 1524`) and its Broadcom chip.
-- Control4's BCH4 OOB layout versus mainline's — needed before the kernel reads
+- Control4's BCH4 OOB layout versus mainline's: needed before the kernel reads
   NAND without ECC errors.
 - The IO-MCU strap voltage, and which MCU UART is behind which combo jack.

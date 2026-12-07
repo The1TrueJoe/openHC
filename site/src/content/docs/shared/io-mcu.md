@@ -14,11 +14,11 @@ host UART.
 | EA1 / EA3 / EA5 | **TM4C1231D5** (TI Tiva) | Cortex-M4F | `ttyS1` | **460800** |
 | HC-800 | **LM3S1162** (TI Stellaris) | Cortex-M3 | `ttyS3` | 115200 |
 | HC-250 | **LM3S1162** (TI Stellaris) | Cortex-M3 | `ttyS2` | 115200 |
-| CA-1 | **none** | — | — | — |
+| CA-1 | **none** | n/a | n/a | n/a |
 
 Everything below is confirmed against a live EA1 unless marked otherwise. This is
-groundwork for a clean-room replacement: **interfaces and observed behaviour only
-— no vendor code is copied.**
+groundwork for a clean-room replacement: **interfaces and observed behaviour only:
+no vendor code is copied.**
 
 Images, pulled from `/control4/firmware/io/` on a live EA1:
 
@@ -62,7 +62,7 @@ Plain TI serial-bootloader protocol.
 
 | Step | Bytes out | Reply |
 |---|---|---|
-| 1. pulse `/dev/gpio/io_reset` low→high | — | MCU enters bootloader |
+| 1. pulse `/dev/gpio/io_reset` low→high | n/a | MCU enters bootloader |
 | 2. autobaud | `55 55` | `00 cc` (0xCC = ACK) |
 | 3. PING | `03 20 20` | `00 cc` |
 | 4. GET_STATUS *(optional)* | `03 23 23` | `00 cc` + packet `03 40 40` (0x40 = SUCCESS) |
@@ -161,13 +161,13 @@ answering**:
 | `0x56` | `0x55` | `00 00` | RELAY_TOGGLE / STATE_GET |
 | `0x74` | `0x75` | `00 00 00 00` | CONTACT_GET (u32 bitmask) |
 | `0xa1` | `0xa4` | `01` | UART_SEND → READY_FOR_DATA |
-| `0xd2` | `0xd7` | `<u32 BE baud>` | AUTO_BAUD_GET — see below; NOT `00 07` + a u16 |
+| `0xd2` | `0xd7` | `<u32 BE baud>` | AUTO_BAUD_GET: see below; NOT `00 07` + a u16 |
 
 #### AUTO_BAUD_GET returns a 32-bit baud rate
 
 This row was read wrong for a long time, and the HC-800 is what exposed it. The
 EA's four payload bytes are `00 07 08 00`, which invites the reading "`00 07`,
-then a 16-bit measurement" — and that is what this page used to say.
+then a 16-bit measurement", and that is what this page used to say.
 
 It is one **32-bit big-endian integer**, and it is the baud rate:
 
@@ -177,7 +177,7 @@ HC-800    00 01 c2 07  =  115207   the link rate, MEASURED (nominal 115200)
 ```
 
 The HC-800 is the giveaway: 115207 is 0.006% off nominal, so it is a measurement
-rather than a constant — and it is meaningless as a "carrier period", while
+rather than a constant, and it is meaningless as a "carrier period", while
 being obviously right as a baud. Read the EA's the same way and `00 07 08 00`
 lands exactly on its 460800. The leading `00 07` was never a header; it is the
 top half of the number.
@@ -195,7 +195,7 @@ Note also that this is the one opcode where **the reply is not request+1**:
 #### The relay selector is an INDEX, not a bitmask
 
 Settled on a live HC-800 by sweeping it. `RELAY_GET` echoes whatever selector it
-is handed — `0x00` through `0x09` all come back verbatim — so a read can never
+is handed, `0x00` through `0x09` all come back verbatim, so a read can never
 distinguish the two readings:
 
 ```
@@ -214,7 +214,7 @@ So the four relays are addressed `0..3`, and the reply's first byte is the echoe
 index rather than a mask.
 
 An earlier reading took it for a bitmask and sent `1 << index`. That addressed
-relays 1 and 2 — which worked — and turned indices 2 and 3 into `0x04` and
+relays 1 and 2, which worked, and turned indices 2 and 3 into `0x04` and
 `0x08`, which address nothing. The board appeared to have two working relays and
 two dead ones for as long as that assumption stood. It has four.
 
@@ -224,7 +224,7 @@ an out-of-range index echoed back.
 #### The HC-800 has the same empty query surface
 
 The four documented-but-unimplemented queries were re-tested against the
-LM3S1162, and all four are unimplemented there too — `0x12` IR_PIN_STATE_GET,
+LM3S1162, and all four are unimplemented there too: `0x12` IR_PIN_STATE_GET,
 `0x42` IR_MODE_GET, `0x68` IROUT_STATUS and `0x94` CAPABILITIES_GET each
 returned **nothing at all**. So the conclusion above holds for both families: a
 host must treat a capabilities timeout as normal rather than as an error, and a
@@ -247,7 +247,7 @@ port:
 
 An EA1 sends two; an EA3 sends three.
 
-## User serial — confirmed on an EA3
+## User serial: confirmed on an EA3
 
 The combo jacks' serial mode was settled against a live EA3 (ldisc detached,
 raw app protocol on `ttyS1` @460800), with port 0 looped back so one write
@@ -255,9 +255,9 @@ proved the whole chain end to end:
 
 | Request | Reply | Payload | Meaning |
 |---|---|---|---|
-| `0xa0` | *(none)* | `[port, 1, baud_index, data_bits, parity, stop_bits]` | UART_SET_CONTROL — switch a jack to serial + set line |
-| `0xa1` | *(none)* | `[port, data…]` | UART_SEND — transmit bytes |
-| `0xa2` | *(async)* | `[port, data…]` | UART_RECEIVE — bytes that arrived |
+| `0xa0` | *(none)* | `[port, 1, baud_index, data_bits, parity, stop_bits]` | UART_SET_CONTROL: switch a jack to serial + set line |
+| `0xa1` | *(none)* | `[port, data…]` | UART_SEND: transmit bytes |
+| `0xa2` | *(async)* | `[port, data…]` | UART_RECEIVE: bytes that arrived |
 
 All three are **fire-and-forget**: `UART_SET_CONTROL` and `UART_SEND` get no
 reply, and received bytes arrive unsolicited as `UART_RECEIVE`. `baud_index`
@@ -280,7 +280,7 @@ immediately. Send the bytes in the one frame.
 **openHC bridges this in the kernel, not in iod.** The `gpio-ohc-iomcu`
 driver owns the UART (a serdev device), so nothing in userspace can speak these
 opcodes on it directly. The driver therefore mux-es each MCU-routed port onto a
-`/dev/ttyOHC<n>` tty — the n_gsm pattern — and iod's ordinary host-UART bridge
+`/dev/ttyOHC<n>` tty, the n_gsm pattern, and iod's ordinary host-UART bridge
 opens that.
 
 ### Combo jacks
@@ -417,7 +417,7 @@ The payload is **14 fixed bytes** followed by `(len - 14) / 2` duration words:
 | field | size | meaning |
 |---|---|---|
 | 1 | u8 | mode; `< 2` skips the repeat block entirely |
-| 2-4 | u8×3 | 24-bit output **bitmask** — bit N is the jack labelled N+1 |
+| 2-4 | u8×3 | 24-bit output **bitmask**: bit N is the jack labelled N+1 |
 | 5-6 | u16×2 | unread on the simple path |
 | 7 | u16 | **Pronto carrier word** |
 | 8-9 | u16×2 | repeat count, repeat offset |
@@ -434,8 +434,8 @@ udiv  r1, r2, r1           ; ÷ the carrier field
 ```
 
 Zero there is a divide-by-zero, and with `DIV_0_TRP` set the Cortex-M3 takes a
-UsageFault → HardFault. The part then answers **nothing** — not identify, not
-relays, not contacts — and survives a daemon restart and a full reboot. Only a
+UsageFault → HardFault. The part then answers **nothing**, not identify, not
+relays, not contacts, and survives a daemon restart and a full reboot. Only a
 power cycle brings it back.
 
 This was originally mistaken for a payload-length limit, because the first code
@@ -448,13 +448,13 @@ not `port`. Sending an index addresses the wrong jack, or none.
 
 On an HC-800 the mask is **bit 0..5 = the six rear jacks, bit 6 = the internal
 front blaster**, and nothing else in the 24 bits does anything. So the front
-emitter is not "jack 7" — it is a different piece of hardware with no socket
+emitter is not "jack 7", it is a different piece of hardware with no socket
 behind it, which is why openHC addresses it by name (`ir/front/send`) rather
 than by a number that would send somebody hunting for a seventh connector. The
 front receiver sits on the same panel, so its captures come back on
 `ir/front/rx`.
 
-Verified on an HC-800 — bit 0 out of jack 1 and bit 5 out of jack 6, both
+Verified on an HC-800: bit 0 out of jack 1 and bit 5 out of jack 6, both
 returning the carrier and every duration we sent, to within rounding:
 
 ```
@@ -469,7 +469,7 @@ The learner speaks at **9600 baud**, not 115200.
 the first contact and 1 meaning CLOSED.
 
 This was read as big-endian for a long time and nothing caught it, because a
-board with every contact open answers `00 00 00 00` — identical either way.
+board with every contact open answers `00 00 00 00`: identical either way.
 Closing contact 4 on an HC-800 answers:
 
 ```
@@ -526,7 +526,7 @@ Two corrections to an earlier reading of this ("five samples averaged"):
 - **The five conversions are a settle-and-discard loop, not an average.** The
   scratch word is *overwritten* by every `ADCSequenceDataGet`; nothing sums it.
   Only the fifth reading reaches the arithmetic.
-- **The averaging is in hardware** — `ADCHardwareOversampleConfigure(ADC0, 8)`
+- **The averaging is in hardware**: `ADCHardwareOversampleConfigure(ADC0, 8)`
   makes each returned sample an 8× average.
 
 The id is used directly as the block index; 21 separate sites in the image
@@ -538,7 +538,7 @@ multiply it by the `0x4a4` stride. So the strap mapping is fully determined, on 
 | 2 | ~500 | ~0.40 V | EA1 |
 | 3 | ~750 | ~0.60 V | EA3 |
 | 4 | ~1000 | ~0.81 V | EA5 (inferred) |
-| N | N × 250 | N × 0.20 V | — |
+| N | N × 250 | N × 0.20 V | n/a |
 
 There is no range check: an id of 6 or more would index past the table.
 
@@ -546,7 +546,7 @@ There is no range check: an id of 6 or more would index past the table.
 Nobody has put a meter on PB4. openHC's firmware does not need them: it reads no
 strap and carries no board table, and takes every pin from the host.
 
-## Contacts — confirmed on an EA3
+## Contacts: confirmed on an EA3
 
 `CONTACT_GET`'s payload is a **32-bit bitmask, one bit per contact, bit N =
 contact N, and a CLOSED contact reads 1.** Verified by shorting the input and
@@ -567,7 +567,7 @@ is **index 0**, consistent with the profile table.
 
 :::caution[This is the part that matters for a replacement daemon]
 The MCU does **not** volunteer contact changes, and `ioserver` doesn't poll on a
-timer of its own — it re-reads only when its director asks for the `c4.hc.cs` MIB.
+timer of its own, it re-reads only when its director asks for the `c4.hc.cs` MIB.
 
 In a 45-second idle window with the contact held closed, **not one** contact line
 appeared; the observed polls were roughly one to two minutes apart.
@@ -583,7 +583,7 @@ state), `c4.hc.fwv` (firmware version).
 locked pin the stock firmware unlocks at boot). The relay is `PA2`, an output. See
 [IO-MCU pin maps](/shared/io-mcu-pinmap/#ea3--block-3).
 
-## IR output — confirmed
+## IR output: confirmed
 
 `IROUT_SEND` is opcode `0x66`, answered by `0x68`. The payload is a **6-byte
 header followed by the raw Pronto/CCF words verbatim, big-endian**:
@@ -591,7 +591,7 @@ header followed by the raw Pronto/CCF words verbatim, big-endian**:
 | Offset | Size | Field | Notes |
 |---|---|---|---|
 | 0 | u8 | `repeat_count` | `0xFF` = repeat until `IROUT_STOP_RAMP` (0x69). Stock ioserver hardcodes `0xFF`. |
-| 1..3 | u24 BE | `output_mask` | bit *N* = IR output *N*. **Not an index — a mask.** |
+| 1..3 | u24 BE | `output_mask` | bit *N* = IR output *N*. **Not an index: a mask.** |
 | 4..5 | u16 BE | `code_id` | caller-assigned handle |
 | 6..7 | u16 BE | Pronto word 0 (type) | always `0x0000`; **the MCU never reads it** |
 | 8..9 | u16 BE | Pronto word 1 (carrier) | a divisor, **not Hz**: `Hz = 4145146 / value` |
@@ -612,9 +612,9 @@ RX 10 02 68 11 02 ... 00     IROUT_STATUS, seq echoes 0x11, flags=2, status 0
 RX 10 02 68 02 00 ... 04     async follow-up, status 4 — meaning not yet pinned down
 ```
 
-How it was established: five independent analyses — `ioserver`'s Pronto packer,
+How it was established: five independent analyses: `ioserver`'s Pronto packer,
 its message serialiser, the Tiva `0x66` handler in Thumb-2, the HC800 LM3S1162
-image as cross-reference, and a documentation sweep — each attacked by three
+image as cross-reference, and a documentation sweep: each attacked by three
 adversarial verifiers. **The sender-side and receiver-side analyses agreeing
 independently is what makes the layout trustworthy**; the documentation sweep
 found nothing and its guesses were correctly refuted.
@@ -629,12 +629,12 @@ count.
 treat values `> 0x3FFF` specially, so raw Pronto words that large may need
 splitting); and what payload bytes 6..7 were originally for.
 
-## IR input — working
+## IR input: working
 
 The EA1 has a front IR receiver, separate from the blaster and the four output
 jacks, and it **is** wired to the Tiva.
 
-### The enable sequence — order matters
+### The enable sequence: order matters
 
 ```
 1. IRIN_SET_CAPTURE_TO_INIT  0x77, zero-length payload
@@ -666,7 +666,7 @@ u16 BE   burst words, repeated:
 Long codes are **split across several frames**, each repeating the 2-byte carrier
 header, with the sequence number incrementing.
 
-Verified against a real NEC remote — 40 frames, all checksums good:
+Verified against a real NEC remote: 40 frames, all checksums good:
 
 ```
 0515 | 0001 8156 00aa 8016 0016 8014 003f 8016 0016 ...
@@ -777,7 +777,7 @@ which emitter lights.
 ## The HC-800
 
 An earlier version of this page said the HC-800's LM3S1162 image "uses only
-TIMER0–3 and all three UARTs — UART0 host, UART1/UART2 the two user ports", and
+TIMER0–3 and all three UARTs: UART0 host, UART1/UART2 the two user ports", and
 flagged both halves as contradicted by a live unit. Both are now settled, and
 neither by the reading that produced them.
 
@@ -792,7 +792,7 @@ ioserver(2791) -> /dev/ttyS2     0x3e8, RTS|DTR
 ```
 
 `ttyS1` and `ttyS2` are real 16550As on the LPC bus, opened and configured
-directly by the daemon — note the asserted modem lines, where the never-opened
+directly by the daemon: note the asserted modem lines, where the never-opened
 Zigbee port at `ttyS4` shows no flags at all. The rear RS-232 jacks are wired to
 the host, not routed through the MCU.
 
@@ -821,7 +821,7 @@ default at `0x7783`:
 | 9 | PWM **Fault** |
 | 10, 11, 12 | PWM generators **0, 1, 2** |
 
-**This part has a PWM module and the firmware uses it** — the module's base
+**This part has a PWM module and the firmware uses it**: the module's base
 `0x40028000` sits at flash `0x4BA0`, immediately beside those handlers. Only two
 PWM pins are used, though: PWM1 on `PD1` (generator 0) and PWM5 on `PF3`
 (generator 2). Each of the seven outputs (six jacks + the front blaster) has its
@@ -857,7 +857,7 @@ Asked directly, on `/dev/ttyS3` of a live unit with `ioserver` suspended:
 ```
 
 Reply opcode = request + 1, flags bit 1 = response, checksum = negated 8-bit
-sum — the same protocol this page documents for the EA, decoded by the same
+sum: the same protocol this page documents for the EA, decoded by the same
 `ohc_proto.c` without modification. **The host link is 115200 on this board**,
 not the EA's 460800. The reported version matches the extracted image exactly,
 so the running firmware is the file in `/control4/firmware/io/`.

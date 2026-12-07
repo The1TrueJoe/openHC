@@ -112,7 +112,7 @@ RJ45 is unusable, and no amount of `e1000` configuration changes that.
 
 The vendor `spi-bcm53125` driver is out-of-tree. Mainline's equivalent is the
 **DSA `b53` driver**, which does support the BCM53125 and does have an SPI
-binding, so this is a *portable* subsystem — unlike the graphics stack.
+binding, so this is a *portable* subsystem: unlike the graphics stack.
 
 It needs a board description. That is now a node in the board device tree,
 `board/ea/common/kernel/arch/x86/boot/dts/ea-switch.dtsi`: the switch at SSP

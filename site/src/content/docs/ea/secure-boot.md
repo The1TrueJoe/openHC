@@ -38,7 +38,7 @@ secure-boot fuse: CLEAR
 Conclusion at the time: signature enforcement is off, a self-built unsigned
 kernel should boot.
 
-:::danger[Correction — this reads the wrong register]
+:::danger[Correction, this reads the wrong register]
 `dfx_mbar + 0x14` is the **pre-patch Intel** location. Control4's CEFDK patch
 `0022-s3-boot-verify-fix` **moved the check** to `dfx_mbar + 0x60` bit 0 and
 dropped the `rev_id == 4` escape hatch:
@@ -81,7 +81,7 @@ is the normal boot path.
 Two facts defeat it without touching it:
 
 1. **`bootlinux` doesn't verify.** It drives `bootLinux()`
-   (`brd_gen5/boot_linux.c`), which does **zero** signature checking — only the
+   (`brd_gen5/boot_linux.c`), which does **zero** signature checking: only the
    `0xAA55`/`HdrS` sanity.
 2. **`userInit()` runs `runAutoScript()` before the verifying path**, when
    `g_bios_settings.script == 0`. CEFDK has a stored-script facility as an MFH
@@ -125,7 +125,7 @@ All reversible via the restore button, and **p2 is never written**:
 
 | What | Where |
 |---|---|
-| the signed **stock** kernel | stays in the container at `0x400` — a `script off` software recovery |
+| the signed **stock** kernel | stays in the container at `0x400`: a `script off` software recovery |
 | **our** kernel (no initramfs, root=p1) | the ~25 MB raw gap between the container (~7 MB) and p1 (32 MB), at `0x800000` |
 | **our** ext4 rootfs | `mmcblk0p1` |
 | the autoscript | an MFH item in SPI-NOR |
@@ -155,7 +155,7 @@ CONFIG_KALLSYMS=y                      non-exported core symbols are resolvable
 CONFIG_PHYSICAL_START=0x1000000        vendor kernel loads at 16 MB
 ```
 
-`sys_kexec_load` is present only as the weak stub, so there's no kexec syscall —
+`sys_kexec_load` is present only as the weak stub, so there's no kexec syscall,
 but unsigned modules load freely, which means the gap is fillable from a module
 rather than being a wall.
 

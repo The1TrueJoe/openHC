@@ -1,6 +1,6 @@
 ---
 title: The EA family
-description: Intel CE5310 controllers — what they share, how they differ, and how the tree is organised around that.
+description: Intel CE5310 controllers, what they share, how they differ, and how the tree is organised around that.
 sidebar:
   order: 1
   label: Family overview
@@ -20,13 +20,13 @@ and why the variants are composed rather than copied.
 
 | Board | Wi-Fi | Switch | PoE | Secure boot | Status |
 |---|---|---|---|---|---|
-| **ea1-v1** | ath9k | — | — | **blown** | **proven** — netboots, shell, Wi-Fi + SSH |
-| **ea3-v2** | — | BCM53125 | yes | **blown** | **proven** — persistent self-boot from eMMC |
-| ea1-v2 | ath9k | — | — | ? | builds; boot differences unconfirmed |
-| ea1-v2-poe | — | BCM53125 | yes | ? | builds, never booted |
+| **ea1-v1** | ath9k | n/a | n/a | **blown** | **proven**: netboots, shell, Wi-Fi + SSH |
+| **ea3-v2** | n/a | BCM53125 | yes | **blown** | **proven**: persistent self-boot from eMMC |
+| ea1-v2 | ath9k | n/a | n/a | ? | builds; boot differences unconfirmed |
+| ea1-v2-poe | n/a | BCM53125 | yes | ? | builds, never booted |
 | ea3-v1 | ath9k | BCM53125 | yes | ? | builds; a v1 board ran the ea3-v2 image until 2026-11 |
 | ea5-v1 | ath9k | BCM53125 | ? | ? | builds, never booted |
-| ea5-v2 | — | BCM53125 | ? | ? | builds, never booted |
+| ea5-v2 | n/a | BCM53125 | ? | ? | builds, never booted |
 
 The tree follows the hardware: `board/ea/common/` for the family,
 `board/ea/<model>/` for what every variant of a model has (its device tree, its
@@ -115,17 +115,17 @@ the gap is silent rather than loud:
 
 ## Subsystem pages
 
-- [Boot chain](/ea/boot-chain/) — SPI-NOR to CEFDK to a kernel in a raw
+- [Boot chain](/ea/boot-chain/): SPI-NOR to CEFDK to a kernel in a raw
   eMMC container, and the 7 MB copy window.
-- [Bootloader access](/ea/bootloader-access/) — the `C4_COOKIE` protocol
+- [Bootloader access](/ea/bootloader-access/): the `C4_COOKIE` protocol
   and the unlocked shell. The core how-to.
-- [Secure boot](/ea/secure-boot/) — the fuse, and the autoscript takeover.
-- [EA-1 recon](/ea/ea1/) and [EA-3 recon](/ea/ea3/) — live pulls.
-- [Ethernet and the BCM53125](/ea/switch/) — including a measured port map.
+- [Secure boot](/ea/secure-boot/): the fuse, and the autoscript takeover.
+- [EA-1 recon](/ea/ea1/) and [EA-3 recon](/ea/ea3/): live pulls.
+- [Ethernet and the BCM53125](/ea/switch/): including a measured port map.
 - [Audio](/ea/audio/) and the
   [CE5300 register map](/ea/audio-regmap/).
 - [Graphics](/ea/graphics/), the SGX545, which works.
 - [Display registers](/ea/display/), the VDC, HDMI transmitter and display PLL, mapped for a KMS driver.
 - [HDMI CEC](/ea/hdmi-cec/), and why it isn't where anyone would look.
-- [Fan and thermal](/ea/fan/) — the kernel runs the fan from the device tree;
+- [Fan and thermal](/ea/fan/): the kernel runs the fan from the device tree;
   the 100 kHz PWM, the curve, manual control and the 95 °C poweroff.

@@ -1,6 +1,6 @@
 ---
 title: Recovery
-description: Read this before writing anything to a device — what each button does, and the one region on each board that must never be touched.
+description: Read this before writing anything to a device, what each button does, and the one region on each board that must never be touched.
 sidebar:
   order: 4
 ---
@@ -15,7 +15,7 @@ region, per board.
 
 | Board | The safety net | Never write |
 |---|---|---|
-| **EA family** | CEFDK lives in **SPI-NOR, separate from the eMMC**, and the recovery button reimages kernel + rootfs + CEFDK from p2 | **p2** — it holds the entire recovery payload |
+| **EA family** | CEFDK lives in **SPI-NOR, separate from the eMMC**, and the recovery button reimages kernel + rootfs + CEFDK from p2 | **p2**, it holds the entire recovery payload |
 | **CA-1** | the factory-restore button boots a recovery kernel from **SPI-NOR**, pre-`bootcmd`, needing no password | **p3** (`recfs`) and the SPI-NOR |
 | **HC-800** | two vendor GRUB entries and a factory-restore partition, untouched by our install | **sda2** and the vendor's two `menu.lst` entries |
 | **IOX v1** | **dual flash banks plus a recovery image**, untouched; openHC lives in the half of the NAND stock never partitioned, and three failed openHC boots fall back to stock automatically | the recovery bank |
@@ -57,12 +57,12 @@ Measured by capturing the full recovery-kernel log on hardware. The recessed
 button is not a light touch, it's a **complete stock reimage sourced entirely
 from p2**, in this order:
 
-1. `mke2fs` — **reformats p1**. (An earlier note here claimed it did not run mkfs;
+1. `mke2fs`: **reformats p1**. (An earlier note here claimed it did not run mkfs;
    that was wrong.)
 2. mounts p1 and p2, copies the stock rootfs and config from **p2 → p1**.
 3. unpacks `recovery_kernel.deb` and `dd`s the **stock 6.7 MB kernel** back over
-   the eMMC kernel region — logging `Wrote Kernel Size To Flash Success!`.
-4. unpacks `cefdk.deb` and `dd`s **stock CEFDK (512 KB)** back — it even reflashes
+   the eMMC kernel region: logging `Wrote Kernel Size To Flash Success!`.
+4. unpacks `cefdk.deb` and `dd`s **stock CEFDK (512 KB)** back, it even reflashes
    the bootloader.
 5. reboots.
 
@@ -94,14 +94,14 @@ path; the machine restarts anyway.
 
 The native button above is Control4's. openHC adds a second path that needs no
 serial and, with one of the triggers below, no button either. It exists because
-the boot SPI-NOR is now a writable `/dev/mtd0` — the in-tree `spi-ea-ce5xx`
+the boot SPI-NOR is now a writable `/dev/mtd0`: the in-tree `spi-ea-ce5xx`
 controller driver drives the CE5300's dedicated boot-flash block (PCI
 `8086:08a0`, a 16 MB S25FL127S), confirmed on an EA1 where `/proc/mtd` shows a
 16 MB `mtd0`. See [the boot chain](/ea/boot-chain/).
 
 **openHC's install makes one boot change.** It appends a single `script`
-item to the CEFDK Master Flash Header (MFH) item-table in SPI-NOR — the table at
-offset `0x80000`, SHA-256 protected — redirecting CEFDK to openHC's autoscript.
+item to the CEFDK Master Flash Header (MFH) item-table in SPI-NOR: the table at
+offset `0x80000`, SHA-256 protected: redirecting CEFDK to openHC's autoscript.
 p2's factory payload is left untouched. Some installs also put openHC's kernel
 in the eMMC's stock kernel slot (byte `0x400`), which CEFDK's own boot reads once
 the autoscript is off; on a fuse-blown board its verifying boot then refuses
@@ -114,7 +114,7 @@ known-stock SHA against the real 16 MB backup. Its subcommands:
 | Subcommand | What it does | Writes `mtd0`? |
 |---|---|---|
 | `status` | parse and print the MFH table | no |
-| `revert` | remove openHC's item (stock boot); reversible with `install` while p1 is still openHC | yes — erase + write + read-back verify |
+| `revert` | remove openHC's item (stock boot); reversible with `install` while p1 is still openHC | yes: erase + write + read-back verify |
 | `install` | re-append openHC's item (undo `revert`) | yes |
 | `stock [--no-reboot]` | the full return to Control4, with no button: stage a one-shot flag on p1 and reboot; from RAM, boot-init puts Control4's kernel back in its slot, `revert`s the MFH and reimages p1 from p2 | yes (from boot-init) |
 | `recovery-kexec` | kexec p2's recovery kernel to reimage p1 (legacy). Refuses while the GPU driver is bound: a kexec out of a kernel whose GPU driver has run leaves the next kernel without working DMA ([boot chain](/ea/boot-chain/)) | no |
@@ -192,8 +192,8 @@ stock Control4.
 The `mtd0` **write path is proven**: it rewrote the MFH on a corrupted live EA1
 and read it back verified (the recovery was possible because `kexec` is a soft
 load that never reads the MFH, so a fixed kernel could be kexec'd in to repair the
-flash). The **full `stock` round-trip** — the one-shot flag, the reboot, boot-init
-reimaging p1 from p2 and reverting the MFH, all the way back to Control4 — has
+flash). The **full `stock` round-trip**: the one-shot flag, the reboot, boot-init
+reimaging p1 from p2 and reverting the MFH, all the way back to Control4: has
 **not** yet been run end to end on hardware.
 :::
 
@@ -214,7 +214,7 @@ If button-GPIO setup fails, CEFDK logs it and falls through to normal boot.
 | eMMC rootfs (p1) | **yes, easily** | restore button, or CEFDK shell → `emmc wr` | button, or serial |
 | eMMC entirely | **yes** | CEFDK shell → `emmc wr`, or TFTP a rescue kernel | serial |
 | Per-unit config on p2 | **yes** | regenerable from the eth0 MAC | ssh |
-| CEFDK in NOR | **yes** | YMODEM a working CEFDK — *"Please send a working CEFDK via YMODEM now..."* | serial |
+| CEFDK in NOR | **yes** | YMODEM a working CEFDK: *"Please send a working CEFDK via YMODEM now..."* | serial |
 | NOR **and** no serial | **no** | external SPI programmer, clipped onto the flash | hardware |
 
 **Serial console access is the gating requirement for all of it.** Without serial
@@ -225,7 +225,7 @@ corrupted bootloader is recoverable with serial access.
 
 ### The asymmetry that governs the order of work
 
-- A broken **rootfs** is recoverable over serial — the initramfs `c4` shell still
+- A broken **rootfs** is recoverable over serial: the initramfs `c4` shell still
   runs.
 - A broken **kernel** is **not**, because the initramfs providing that escape is
   part of the kernel image that failed to load.
@@ -290,7 +290,7 @@ ssh root@BOX 'dd if=/dev/mmcblk0 bs=512 count=$(cat /sys/class/block/mmcblk0p1/s
 ```
 
 Backups are **your device's own data, kept local.** They contain Control4 and
-Intel proprietary code and must never be committed or redistributed — `.gitignore`
+Intel proprietary code and must never be committed or redistributed: `.gitignore`
 excludes them. They exist so a unit can be put back exactly as it was. See
 [the GPL drop](/shared/gpl-source/) for what Control4 does and doesn't
 give us rights to.
@@ -338,7 +338,7 @@ from the same menu rewrite the flasher uses (`flasher/crates/core`, unit-tested)
 |---|---|
 | `ohc-flash restore <host>` | runs `restore stock --no-reboot`, reads the verified result, then reboots the box; a box without the tool gets the same rewrite over SSH |
 | Web UI → System → **Reset to stock** | iod's `cmd/system/restore` (`confirm`) → `restore stock` |
-| Hold the **ID button** at power-on | Control4's GRUB factory-default button, unchanged — no openHC software involved |
+| Hold the **ID button** at power-on | Control4's GRUB factory-default button, unchanged: no openHC software involved |
 
 The ID button gets no second, runtime meaning: the power-on factory reset already
 returns the box to stock, so a long-press watcher would only add a way to wipe it
@@ -375,7 +375,7 @@ stock boots in an I²C EEPROM, switches banks after too many failures, and falls
 back to the recovery pair if both banks fail.
 
 :::caution[`run tst` doesn't fall through on a silent TFTP failure]
-If DHCP succeeds but TFTP doesn't answer, U-Boot loops forever — it ignores ICMP
+If DHCP succeeds but TFTP doesn't answer, U-Boot loops forever, it ignores ICMP
 port-unreachable. Recovery to stock needs **either** no DHCP (so `tst` aborts)
 **or** a definitive TFTP *error* reply.
 :::

@@ -19,14 +19,14 @@ is somewhere nobody would guess.
 | `/dev` | no `cec` node. `gdl`, `dri`, `avcap_core`, `p_unit`, `sec`, `i2c-0..3` are all there |
 | `/proc/devices` | no cec char major |
 | `/proc/modules`, 286 `.ko` under `/lib/modules` | no cec module |
-| `/proc/config.gz` | no cec symbol — the kernel is 3.12, and mainline's CEC framework landed in 4.8 |
+| `/proc/config.gz` | no cec symbol: the kernel is 3.12, and mainline's CEC framework landed in 4.8 |
 | `libgdl.so` (host and container copies) | no cec symbols, no cec strings |
-| `pd_hdmi.ko`, `gdl_server.ko` | nothing — and 377 `hdmi` strings in `pd_hdmi`, so the search was working |
+| `pd_hdmi.ko`, `gdl_server.ko` | nothing, and 377 `hdmi` strings in `pd_hdmi`, so the search was working |
 | CEFDK source + all 79 kernel patches in the GPL drop | zero matches for `cec` |
 | Android container rootfs | no CEC HAL, no `*hdmi*` files at all |
 
 The decisive one is the port driver's own attribute table. `portattrs -port HDMI
--dump` returns 42 attributes, and every single one is TMDS, HDCP, DDC or EDID —
+-dump` returns 42 attributes, and every single one is TMDS, HDCP, DDC or EDID:
 cable status, EDID retry, I²C bus reset, power. **There's no CEC attribute.**
 Whatever Intel wired into this port driver, CEC was not part of it.
 
@@ -56,8 +56,8 @@ gdl_ret_t gdl_port_recv(uint32_t port, uint32_t recv_id, void *buf, uint32_t siz
 ```
 
 The fourth argument is a size **by value**. Passing a `uint32_t*` there, which is
-what the first attempt did, assuming it was an in/out length — makes the call
-never return. The other half: the buffer is 129 bytes and **bidirectional** —
+what the first attempt did, assuming it was an in/out length: makes the call
+never return. The other half: the buffer is 129 bytes and **bidirectional**:
 byte 0 is the block index on the way in, bytes 1..128 are the block on the way
 back. Port id is 2 and recv id is 2; neither needs discovering.
 
@@ -123,7 +123,7 @@ out from the incoming direction.
 ## Why that does not help
 
 The PIC UART is `/dev/ttyS2`, and `/dev/ttyS2` is the **watchdog link**. One
-process owns it — Control4's `watchdogd` — and it's feeding a hardware watchdog
+process owns it, Control4's `watchdogd`, and it's feeding a hardware watchdog
 that resets the board when the heartbeat stops. **A second writer on that port is
 a reboot.**
 
@@ -133,14 +133,14 @@ a half minutes with a powered, CEC-capable TV attached: **66 messages, all
 `cmd(26)` heartbeats at one per ten seconds. No `cmd(5)`. No unknown commands.**
 
 The PIC has never forwarded a CEC message. That is suggestive rather than
-conclusive — CEC-active sinks tend to poll on topology change rather than
+conclusive: CEC-active sinks tend to poll on topology change rather than
 continuously, but combined with the total absence of CEC anywhere else, it points
 one way.
 
 **Two facts stay genuinely unverified, and they are the two that matter:** whether
 HDMI pin 13 is physically routed to the PIC on this board at all, and whether
 Control4's PIC firmware implements command 0x05. Neither can be settled from
-software. There's no PIC24 image anywhere on the box either —
+software. There's no PIC24 image anywhere on the box either:
 `/control4/firmware/` holds images for *peripherals*, not for the controller's own
 microcontrollers, so the PIC firmware is not field-updatable here.
 
@@ -158,7 +158,7 @@ option that does not depend on an unverified hardware fact.**
 turns televisions on. Not CEC, but it solves the actual problem.
 
 **Own the PIC link.** Replace `watchdogd` with a daemon that owns `/dev/ttyS2` and
-multiplexes the heartbeat with everything else the PIC can do — CEC,
+multiplexes the heartbeat with everything else the PIC can do: CEC,
 `setGPIOValue`, `setPWM`, `setIrRepeatMode`. That's the only route to native CEC
 on this hardware, it's gated behind both unverified facts above, and getting the
 heartbeat wrong reboots the box. It is worth doing for its own reasons; CEC would

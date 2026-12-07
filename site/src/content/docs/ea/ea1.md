@@ -1,6 +1,6 @@
 ---
 title: EA-1 recon
-description: A live pull off a running EA-1 — SoC, storage, serial map, radios, graphics and the stock userland.
+description: A live pull off a running EA-1, SoC, storage, serial map, radios, graphics and the stock userland.
 sidebar:
   order: 2
 ---
@@ -52,7 +52,7 @@ mtd0  16M  "nmyx25"            SPI NOR — bootloader/env
 
 The 16 MB SPI-NOR (an S25FL127S) is the stock image's read-only `nmyx25` chip.
 Under openHC it is a **writable `/dev/mtd0`** via the in-tree `spi-ea-ce5xx`
-controller driver — confirmed on this EA1, `/proc/mtd` shows a 16 MB `mtd0` on
+controller driver: confirmed on this EA1, `/proc/mtd` shows a 16 MB `mtd0` on
 `spi0.0`. That is what makes an in-place install and a software return-to-stock
 possible without serial; see [the boot chain](/ea/boot-chain/) and
 [recovery](/shared/recovery/). The board device tree also names the regions
@@ -69,11 +69,11 @@ mtd3: 00f7f800 00010000 "mfh-items"   0x080800  the items' contents
 
 Measured on this EA1: `MemTotal` is only ~176 MB. CEFDK's e820 hands Linux
 `[0x00100000-0x0c7fffff]` (200 MB) as System RAM and marks
-`[0x0c800000-0x7fffffff]` (1.8 GB) "device reserved" — the Intel CE media
+`[0x0c800000-0x7fffffff]` (1.8 GB) "device reserved": the Intel CE media
 carve-out openHC never loads, exactly as on the [EA3](/ea/ea3/). It is real, idle
 DRAM, not bare address space: read read-only it still holds CEFDK's boot-time
 address-walk pattern (`0x40000000` reads `0x40000000`) up to near `0x7f000000`.
-The `memmap=exactmap` reclaim that gives the EA3 its 1.7 GB works here too — the
+The `memmap=exactmap` reclaim that gives the EA3 its 1.7 GB works here too: the
 maps are identical. On this EA1 (10.0.0.127) `MemTotal` goes from 180384 kB to
 1783332 kB, ACPI clean, `mtd0` intact. The EA1 boots through the `S00kexec`
 bootstrap; the reclaim was carried by `S00kexec` then and is in the family's
@@ -131,7 +131,7 @@ Two things changed since this recon. First, the CP2104 USB-UART bridge didn't
 enumerate at all on an early openHC kernel; the EHCI `has_hostpc` fix for the
 CE5300 TDI USB core (patch `0014`) fixes that, so `/dev/ttyUSB0` appears. Second,
 the board device tree hogs `zigbee_reset` (gpio29) high=released at boot, so the EM357
-runs its application from power-on rather than sitting in the serial bootloader —
+runs its application from power-on rather than sitting in the serial bootloader:
 opening the port does **not** drop it to the bootloader. Measured on hardware: a
 bare ASH `RST` returns `RSTACK` (0xc1) at 115200 8N1, no RTS/CTS. The sequence
 below is the stock-image behaviour and the fallback for a radio that is in the
@@ -157,7 +157,7 @@ there deliberately and would normally boot it back.
 The sequence that works, all of it matters:
 
 1. Open the port at **115200 8N1, no RTS/CTS**. The vendor's `stty 1cb2` decodes
-   to `B115200|CS8|CREAD|CLOCAL|HUPCL` — **no `CRTSCTS`**. With RTS/CTS on, the
+   to `B115200|CS8|CREAD|CLOCAL|HUPCL`: **no `CRTSCTS`**. With RTS/CTS on, the
    kernel blocks every write waiting for CTS and the radio looks dead.
 2. Pulse reset: `echo 0 > /dev/gpio/zigbee_reset; sleep 1; echo 1 > ...`
 3. Send `\r\n` a few times → the bootloader menu appears:
@@ -196,7 +196,7 @@ anything.
 Because `/dev/mtd0` is writable (above), the EA1 has a **software** return-to-stock
 that needs no serial: openHC's install adds exactly one `script` item to the
 SPI-NOR MFH, and `restore` removes it. It can be triggered from iod (REST/MQTT),
-the web UI System panel, or by **holding the front ID button** — SoC GPIO 32
+the web UI System panel, or by **holding the front ID button**: SoC GPIO 32
 (active-low, confirmed on this EA1), a `gpio-keys-polled` node in the board
 device tree. The watcher times the hold from the button's input events and is
 fail-safe: a press already down when it starts never counts.
@@ -208,7 +208,7 @@ depend on that. The `mtd0` write
 path is proven on this unit; the full `stock` round-trip back to Control4 is not
 yet hardware-verified. Full detail on [recovery](/shared/recovery/).
 
-## Fan and thermal — fully open
+## Fan and thermal: fully open
 
 Both ends are standard interfaces; no vendor code:
 
@@ -219,7 +219,7 @@ fan out : /sys/class/pwm/pwm0:2/{period_ns,duty_ns,run}
           period_ns = 40000 (25 kHz); duty_ns = period * pct/100
 ```
 
-Two non-obvious properties of that PWM interface. **`run` is write-only** —
+Two non-obvious properties of that PWM interface. **`run` is write-only**:
 reading it returns `EACCES`, and that is normal. And the channel must be
 **claimed** first (`echo 1 > request`); until claimed, writes to `period_ns` are
 silently dropped, the period stays 0, and the fan cannot spin at any duty. The
@@ -288,8 +288,8 @@ turned out to be reachable on a mainline kernel.
 
 ## Audio
 
-`ADAU1451` SigmaDSP plus Intel ISMD audio and `c4audiosense`. Not plain Intel HDA
-— that's the HC-800. See [audio](/ea/audio/).
+`ADAU1451` SigmaDSP plus Intel ISMD audio and `c4audiosense`. Not plain Intel HDA:
+that's the HC-800. See [audio](/ea/audio/).
 
 ## Android
 

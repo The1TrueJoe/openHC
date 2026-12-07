@@ -167,7 +167,7 @@ The modes are **decoded**. Mode 0 = jack in IR, mode 1 = serial is **inferred**.
 2 = serial with RX/TX swapped (the null-modem option stock offers per port) is also
 **inferred**; `0xA3` is its only source.
 
-## EA1 — block 2
+## EA1: block 2
 
 | Function | Index | Port | Pin | Peripheral / alt function | Confidence | Evidence |
 |---|---|---|---|---|---|---|
@@ -177,21 +177,21 @@ The modes are **decoded**. Mode 0 = jack in IR, mode 1 = serial is **inferred**.
 | IR out (jack 4) | bit 3 | B | 2 | TIMER3A, T3CCP0, PMC 7, IRQ 35 | decoded | `+0x088` |
 | IR blaster (front) | bit 4 | D | 4 | WTIMER4A, WT4CCP0, PMC 7, IRQ 102 | decoded | `+0x018`; driver finds 5 emitters (**HW**) |
 | IR receiver | 0 | D | 6 | WTIMER5A, WT5CCP0, PMC 7, IRQ 104 | HW | `+0x000`; captures work |
-| Host UART RX / TX | — | A | 0 / 1 | UART0, PMC 1, IRQ 5 | HW | `+0x3b4` |
+| Host UART RX / TX | n/a | A | 0 / 1 | UART0, PMC 1, IRQ 5 | HW | `+0x3b4` |
 | User serial 0 RX / TX | 0 | E | 4 / 5 | UART5, PMC 1, IRQ 61 | decoded | `+0x3dc`, words `0x41001` / `0x41401` |
 | User serial 1 RX / TX | 1 | E | 0 / 1 | UART7, PMC 1, IRQ 63 | decoded | `+0x404`, words `0x40001` / `0x40401` |
 | Combo line A, serial 0 | 0 | E | 2 | GPIO out | decoded | `+0x384` |
 | Combo line B, serial 0 | 0 | B | 1 | GPIO out | decoded | `+0x39c` |
 | Combo line A, serial 1 | 1 | E | 3 | GPIO out | decoded | `+0x38c` |
 | Combo line B, serial 1 | 1 | B | 3 | GPIO out | decoded | `+0x3a4` |
-| Heartbeat | — | C | 7 | GPIO out, toggled every 100 main-loop ticks | decoded | `+0x37c`; `0x83e2` |
-| Board strap | — | B | 4 | AIN10 (analog) | decoded | `0x1878` |
-| Relays, contacts | — | — | — | none populated | decoded | `+0x1f4`, `+0x2f4` all clear bit 8 |
+| Heartbeat | n/a | C | 7 | GPIO out, toggled every 100 main-loop ticks | decoded | `+0x37c`; `0x83e2` |
+| Board strap | n/a | B | 4 | AIN10 (analog) | decoded | `0x1878` |
+| Relays, contacts | n/a | n/a | n/a | none populated | decoded | `+0x1f4`, `+0x2f4` all clear bit 8 |
 
 Jack *N* = bit *N−1* is the device tree's convention. It's proven on the HC-800
 with a learner (bit 0 out of jack 1, bit 5 out of jack 6), not yet on any EA.
 
-## EA3 — block 3
+## EA3: block 3
 
 As EA1 for bits 0–3, the receiver, the host link, user serial 0–1, their combo
 lines, the heartbeat and the strap. Additional or different:
@@ -210,7 +210,7 @@ lines, the heartbeat and the strap. Additional or different:
 PC4 is UART4 RX here, which is why the `PC4`/WTIMER0 IR record is unpopulated on
 this board.
 
-## EA5 — block 4 (inferred)
+## EA5: block 4 (inferred)
 
 EA5 is 8 rear IR jacks + blaster, 4 relays, 4 contacts and 2 combo jacks. Four
 blocks fit that: 0, 1, 4 and 5. Blocks 0, 1 and 5 are byte-identical, and block 4
@@ -227,7 +227,7 @@ doesn't name a board, so the choice is **inferred**.
 | IR out (jack 8) | bit 7 | C | 6 | WTIMER1A, WT1CCP0, PMC 7, IRQ 96 | inferred (block) | block 4 `+0x0f8`; blocks 0/1/5: PD2 |
 | IR blaster (front) | bit 8 | D | 4 | WTIMER4A, WT4CCP0, PMC 7, IRQ 102 | decoded | `+0x018`, all candidates |
 | IR receiver | 0 | D | 6 | WTIMER5A, WT5CCP0, PMC 7, IRQ 104 | decoded | `+0x000` |
-| Host UART RX / TX | — | A | 0 / 1 | UART0, PMC 1, IRQ 5 | decoded | `+0x3b4` |
+| Host UART RX / TX | n/a | A | 0 / 1 | UART0, PMC 1, IRQ 5 | decoded | `+0x3b4` |
 | User serial 0 RX / TX | 0 | E | 4 / 5 | UART5, PMC 1, IRQ 61 | decoded | `+0x3dc` |
 | User serial 1 RX / TX | 1 | E | 0 / 1 | UART7, PMC 1, IRQ 63 | decoded | `+0x404` |
 | Combo lines, serial 0 | 0 | E / B | 2 / 1 | GPIO out (A / B) | decoded | `+0x384` / `+0x39c` |
@@ -240,8 +240,8 @@ doesn't name a board, so the choice is **inferred**.
 | Contact 2 | 1 | F | 1 | GPIO in, closed = low | decoded | `+0x1fc` |
 | Contact 3 | 2 | F | 3 | GPIO in, closed = low | decoded | `+0x204` |
 | Contact 4 | 3 | F | 4 | GPIO in, closed = low | decoded | `+0x20c` |
-| Heartbeat | — | C | 7 | GPIO out | decoded | `+0x37c` |
-| Board strap | — | B | 4 | AIN10 | decoded | `0x1878` |
+| Heartbeat | n/a | C | 7 | GPIO out | decoded | `+0x37c` |
+| Board strap | n/a | B | 4 | AIN10 | decoded | `0x1878` |
 
 Relays and contacts are identical in all four candidate blocks, so they don't
 depend on which block EA5 uses. Only jacks 5–8 do. The PA2–PA5 relays are SSI0's
@@ -288,7 +288,7 @@ PWM5 is generator 2. Generator 1 has a handler and no pin, so presumably it does
 timing. The earlier "three generators × two outputs = six jacks" reading on
 [The IO microcontroller](/shared/io-mcu/) was wrong.
 
-## HC-800 — block 2
+## HC-800: block 2
 
 Block 2 is the HC-800's because it is the only block with 4 inputs and 4 outputs
 populated and 7 IR groups. That matches 6 rear jacks, the front blaster at bit 6,
@@ -296,8 +296,8 @@ populated and 7 IR groups. That matches 6 rear jacks, the front blaster at bit 6
 
 | Function | Index | Port | Pin | Peripheral / alt function | Confidence | Evidence |
 |---|---|---|---|---|---|---|
-| IR carrier 0 | — | D | 1 | PWM1 (generator 0 B), AFSEL | decoded | `0x1860+0x1b8`, byte `0x81`; pin_map PWM1 = PD1 ✓ |
-| IR carrier 1 | — | F | 3 | PWM5 (generator 2 B), AFSEL | decoded | `+0x1c0`, byte `0x85`; pin_map PWM5 = PF3 ✓ |
+| IR carrier 0 | n/a | D | 1 | PWM1 (generator 0 B), AFSEL | decoded | `0x1860+0x1b8`, byte `0x81`; pin_map PWM1 = PD1 ✓ |
+| IR carrier 1 | n/a | F | 3 | PWM5 (generator 2 B), AFSEL | decoded | `+0x1c0`, byte `0x85`; pin_map PWM5 = PF3 ✓ |
 | IR jack 1 gate A / B / C | bit 0 | C / C / F | 7 / 6 / 4 | GPIO out | decoded; bit 0 = jack 1 is HW | `+0x038..0x048` |
 | IR jack 2 gate A / B / C | bit 1 | C / C / F | 5 / 4 / 5 | GPIO out | decoded | `+0x050..0x060` |
 | IR jack 3 gate A / B / C | bit 2 | B / B / A | 4 / 5 / 7 | GPIO out | decoded | `+0x068..0x078` |
@@ -306,7 +306,7 @@ populated and 7 IR groups. That matches 6 rear jacks, the front blaster at bit 6
 | IR jack 6 gate A / B / C | bit 5 | E / E / D | 2 / 3 / 7 | GPIO out | decoded; bit 5 = jack 6 is HW | `+0x0b0..0x0c0` |
 | IR blaster gate A / B | bit 6 | F / D | 0 / 5 | GPIO out (no C) | decoded; bit 6 = front is HW | `+0x0c8..0x0d0` |
 | IR receiver | 0 | D | 4 | CCP3 = TIMER1 B, AFSEL; record IRQ 22 | decoded | `+0x024`; pin_map CCP3 = PD4 ✓ |
-| Host UART RX / TX | — | A | 0 / 1 | UART0, AFSEL | HW | `+0x368`, flags `0x00010001`; 115200 |
+| Host UART RX / TX | n/a | A | 0 / 1 | UART0, AFSEL | HW | `+0x368`, flags `0x00010001`; 115200 |
 | Relay 1 | 0 | A | 5 | GPIO out, low at boot, on = high | decoded; index 0 moves a relay (HW) | `+0x2c8` |
 | Relay 2 | 1 | A | 4 | GPIO out, on = high | decoded; HW as above | `+0x2d0` |
 | Relay 3 | 2 | A | 3 | GPIO out, on = high | decoded; HW as above | `+0x2d8` |
@@ -315,9 +315,9 @@ populated and 7 IR groups. That matches 6 rear jacks, the front blaster at bit 6
 | Contact 2 | 1 | B | 1 | GPIO in, closed = low | decoded | `+0x1d0` |
 | Contact 3 | 2 | B | 2 | GPIO in, closed = low | decoded | `+0x1d8` |
 | Contact 4 | 3 | B | 3 | GPIO in, closed = low | HW (bit 3) | `+0x1e0` |
-| Heartbeat | — | F | 1 | GPIO out, toggled from the main loop | decoded | `+0x350`; `0x7238..0x7268` |
-| Board strap | — | — | — | ADC channel 0 (dedicated analog pin) | decoded | `0x519c` |
-| User serial | — | — | — | none: the rear DB9s are host UARTs | HW | serial-enable slots (PA5/PA4) unpopulated |
+| Heartbeat | n/a | F | 1 | GPIO out, toggled from the main loop | decoded | `+0x350`; `0x7238..0x7268` |
+| Board strap | n/a | n/a | n/a | ADC channel 0 (dedicated analog pin) | decoded | `0x519c` |
+| User serial | n/a | n/a | n/a | none: the rear DB9s are host UARTs | HW | serial-enable slots (PA5/PA4) unpopulated |
 
 UART1 (PD2/PD3) is brought up with flags `0x01000001`. Its role byte is 1, neither
 host (0) nor user (2), so `0x5886` gives it no buffers. Its purpose is not
@@ -329,23 +329,23 @@ SSI0's pins, contacts PB0/PB1 are CCP0/CCP2, and PB2/PB3 are I2C0. None is
 selected here. The LM3S1162 has no `GPIOPCTL`: `AFSEL` alone picks the single
 alternate function, so there is no function number to choose.
 
-## HC-250 — block 1
+## HC-250: block 1
 
 Block 1 is the HC-250's (inferred from its I/O; the strap is unmeasured). Same
 record layout as block 2 above, decoded the same way:
 
 | Function | Bit / index | Pins | Source |
 |---|---|---|---|
-| Carriers | — | PD1 (PWM1), PF3 (PWM5) | `+0x1b8` |
+| Carriers | n/a | PD1 (PWM1), PF3 (PWM5) | `+0x1b8` |
 | IR jack 1 | bit 0 | gates A PC7, B PC6, C PF4 | `+0x038` |
 | IR jack 2 | bit 1 | A PC5, B PC4, C PF5 | `+0x050` |
 | IR jack 3 | bit 2 | A PB4, B PB5, C PA7 | `+0x068` |
 | IR jack 4 | bit 3 | A PB6, B PF2, C PA6 | `+0x080` |
 | Front blaster | bit 4 | A PF0, B PD5 | `+0x098` |
-| IR receiver | — | PD4 (TIMER1) | `+0x024` |
+| IR receiver | n/a | PD4 (TIMER1) | `+0x024` |
 | Relay 1 | 0 | PE0 | `+0x2c8` |
 | Contact 1 | 0 | PE1 | `+0x1c8` |
-| Heartbeat | — | PF1 | `+0x350` |
+| Heartbeat | n/a | PF1 | `+0x350` |
 | User serial 1 | UART1 | RX PD2, TX PD3, enable PB0 | `+0x38c`, `+0x358` |
 | User serial 2 | UART2 | RX PG0, TX PG1, enable PB1 | `+0x3b0`, `+0x360` |
 | Host link | UART0 | PA0/PA1, 115200 | `+0x368` |

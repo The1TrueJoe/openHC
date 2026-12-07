@@ -1,6 +1,6 @@
 ---
 title: Installing on a controller
-description: The per-board install path — over SSH, over a serial console, or by copying three files.
+description: The per-board install path, over SSH, over a serial console, or by copying three files.
 sidebar:
   order: 2
 ---
@@ -68,7 +68,7 @@ written**:
 - on a secure-boot part, the autoscript goes in SPI-NOR as an MFH item.
 
 The fuse is blown on every EA measured so far (the ea3-v2 and an ea1-v1 rev 5),
-so the autoscript is required — see [secure boot](/ea/secure-boot/).
+so the autoscript is required: see [secure boot](/ea/secure-boot/).
 
 The same command re-installs over a box that already runs openHC. It is not an
 in-place upgrade: **stage 2 re-images p1**, so everything on it (`/opt`, `/root`,
@@ -89,7 +89,7 @@ asks before stage 1 when it finds openHC on p1.
 :::caution[Install to the raw gap with CEFDK's `emmc wr`, not Linux `dd`]
 Linux `/dev/mmcblk0` and CEFDK's `emmc` command don't agree on the raw gap's byte
 offset. The container at `0x400` coincidentally matches; `0x800000` doesn't.
-Partition p1 is a real partition, so `dd` is fine for it — only the raw gap needs
+Partition p1 is a real partition, so `dd` is fine for it: only the raw gap needs
 the bootloader's own addressing.
 :::
 
@@ -121,8 +121,8 @@ kernel on every boot, so the file takes over immediately.
 
 **Delete `boot.scr` to go back to stock.** Nothing else changes.
 
-There's also a RAM-only path — `make netboot BOARD=ca1`, holding the ID button at
-power-on for manufacturing mode — which writes no flash at all.
+There's also a RAM-only path: `make netboot BOARD=ca1`, holding the ID button at
+power-on for manufacturing mode, which writes no flash at all.
 
 :::danger[The U-Boot console is password-locked]
 There is no way to a U-Boot prompt over serial on this board, the autoboot

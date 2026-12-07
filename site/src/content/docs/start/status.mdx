@@ -14,7 +14,7 @@ distinction that matters when you are about to write something to a device.
 
 :::note[They all build, and that is newer than it sounds]
 Until 2026-09-10 only the hc800 actually produced an image. There were eight
-profiles in the tree then, and the other seven each failed on their own reason —
+profiles in the tree then, and the other seven each failed on their own reason:
 a board-name mismatch, a missing linker entry, a 64-bit atomic ARMv5 does not
 have, three absent `board.env` files, a `set -e` misfire, a kernel driver
 mirrored onto two boards that have no such hardware, and a 64-bit divide that
@@ -33,17 +33,17 @@ them was invisible while CI only ever built one board. The row below says
 | **ca1** | i.MX6SL | <Verdict tone="proven">proven</Verdict> | Boots our 7.3.3 kernel. openHC on eMMC ext4, Node, Rust dashboard, captive-portal Wi-Fi setup. |
 | **ioxv1** | TI DM355 | <Verdict tone="proven">proven</Verdict> | Installs to NAND over SSH from stock or openHC, and boots from it; three failed openHC boots fall back to stock on their own. The FPGA loads itself at boot from the unit's own NAND, giving four RS-232 ports (verified both ways against a PC) and eight IR outputs (all eight verified against a GC-IRL learner at 38 kHz). Relays, contacts, the tri-colour status LED, data/link LEDs, iod and the web UI all work. |
 | ea1-v2 | Intel CE5310 | <Verdict tone="unproven">builds</Verdict> | Never booted; boot differences unconfirmed. Everything but its Wi-Fi comes from the EA-1 model, read off a v1. |
-| ea1-v2-poe | Intel CE5310 | <Verdict tone="unproven">builds</Verdict> | Never booted. `board.env` is the EA1's IO with the EA3's networking, per its defconfig — unverified. |
+| ea1-v2-poe | Intel CE5310 | <Verdict tone="unproven">builds</Verdict> | Never booted. `board.env` is the EA1's IO with the EA3's networking, per its defconfig: unverified. |
 | ea3-v1 | Intel CE5310 | <Verdict tone="unproven">builds</Verdict> | This image has never booted, but a v1 board has run the ea3-v2 image durably, with the same RAM reclaim (1.7 GB). Fuse state unknown; assume blown. It is the ea3-v2 plus the radio it kept. |
 | ea5-v1, ea5-v2 | Intel CE53xx | <Verdict tone="unproven">builds</Verdict> | Never booted. The audio FPGA, both DSPs, eight IR jacks (two combo), four relays and contacts are described from Control4's GPL source and stock rootfs. See [EA-5](/ea/ea5/). |
 | **hc250** | TI OMAP3630 | <Verdict tone="proven">proven</Verdict> | Installs to the interior SD card with the flasher, from stock or openHC, and boots from it through stock U-Boot; three failed openHC boots fall back to stock, and `ohc-flash restore` (or the button) runs Control4's factory restore, IO firmware included. openHC's own LM3S1162 IO firmware; analog out/in and HDMI audio with AirPlay 2 and Spotify per output; the splash on HDMI; Zigbee on EmberZNet 6.7.8 with Control4's image put back on a return to stock; Wi-Fi as a station (no setup AP: the radio's firmware has none); settings and SSH host keys kept on the SD; updates from the web UI. Component out is configured but untried. See [HC-250 bring-up](/hc250/bring-up/). |
-| **hc800** | Atom D525 | <Verdict tone="proven">proven</Verdict> | 7.3.3 booted, then **persistently installed** (GRUB entry on the spare kernel partition, boot-once via `savedefault`). Relays, contacts, six named IR devices, all six front LEDs, web UI, iod and sysmond. No kernel patches at all — the cheapest board here to bring up, as predicted. |
+| **hc800** | Atom D525 | <Verdict tone="proven">proven</Verdict> | 7.3.3 booted, then **persistently installed** (GRUB entry on the spare kernel partition, boot-once via `savedefault`). Relays, contacts, six named IR devices, all six front LEDs, web UI, iod and sysmond. No kernel patches at all: the cheapest board here to bring up, as predicted. |
 
 
 ## What is genuinely finished
 
 - **Booting an unsigned, self-built kernel** on the EA family, on the CA-1, and
-  on the DM355 — three completely different bootloaders, three different
+  on the DM355: three completely different bootloaders, three different
   bypasses, none of them requiring a signature.
 - **Persistent installs that survive a power cycle** on the EA3, the CA-1 and
   the HC-800, with the stock image left in place as a one-button recovery. The
@@ -83,8 +83,8 @@ them was invisible while CI only ever built one board. The row below says
   on an EA1: `/proc/mtd` shows a 16 MB `mtd0` on `spi0.0`. This is what makes an
   in-place install *and* a software return-to-stock possible without serial.
 - **Software return-to-stock on the EA**, openHC's own, needing no serial and no
-  button. The install makes exactly one boot change — a single `script` item
-  appended to the SHA-256-protected MFH item-table in SPI-NOR — so reverting is
+  button. The install makes exactly one boot change: a single `script` item
+  appended to the SHA-256-protected MFH item-table in SPI-NOR, so reverting is
   removing that one item, a byte-for-byte inverse the installer's code is
   unit-tested against the known-stock backup. The `mtd0` write path is **proven**:
   it rewrote the MFH on a corrupted live EA1 and read it back verified. The full
@@ -106,7 +106,7 @@ them was invisible while CI only ever built one board. The row below says
 - **Audio on the EA family.** The drivers are written and compile; four register
   fields are still inferred, so the platform driver doesn't register a PCM.
 - **The BCM53125 switch under mainline DSA.** The board glue builds, but DSA has
-  never attached on hardware — the second rear jack is still unusable.
+  never attached on hardware: the second rear jack is still unusable.
 - **The Zigbee NCP on the CA-1**, which answers nothing at any baud. (The EA1's
   NCP now does answer; this caveat is CA-1-specific.)
 - **The full `stock` return-to-Control4 round-trip on the EA, end to end.** The
@@ -128,8 +128,8 @@ them was invisible while CI only ever built one board. The row below says
   tested; that path was proven on the HC-800).
 - **The EA1 RAM reclaim.** EA1-v1 still boots on the ~176 MB CEFDK hands over,
   while ~1.8 GB sits "device reserved". The `memmap=exactmap` line that gives the
-  EA3 its 1.7 GB is now written for the EA1 too — its e820 split and the fact that
-  the carve-out is real, idle DRAM are *measured* on an EA1, identical to the EA3 —
+  EA3 its 1.7 GB is now written for the EA1 too, its e820 split and the fact that
+  the carve-out is real, idle DRAM are *measured* on an EA1, identical to the EA3,
   but it has not yet been booted with on an EA1, so it stays unproven until it is.
 
 ## How to read a claim on this site
@@ -138,15 +138,15 @@ Three phrases are used deliberately and mean different things:
 
 <VerdictKey />
 
-<Verdict tone="proven">measured</Verdict> **— confirmed on hardware.** Someone
+<Verdict tone="proven">measured</Verdict> **: confirmed on hardware.** Someone
 read it off a live unit or watched it happen. These are the load-bearing facts.
 
-<Verdict tone="partial">decoded</Verdict> **— derived.** Extracted from a
+<Verdict tone="partial">decoded</Verdict> **: derived.** Extracted from a
 firmware image, a kernel binary or published source, with the reasoning shown. Usually reliable, occasionally
 wrong in a way that costs a day, the [IO-MCU profile table](/shared/io-mcu/)
 has two corrections written into it for exactly this reason.
 
-<Verdict tone="unproven">inferred</Verdict> **— unverified.** A reasonable
+<Verdict tone="unproven">inferred</Verdict> **: unverified.** A reasonable
 guess nobody has checked. Never act on one of these irreversibly.
 
 The single most expensive mistake in this project was a *confident* wrong

@@ -1,6 +1,6 @@
 ---
 title: CA-1
-description: A live pull off a CA-1 rev 4 — i.MX6 SoloLite, stock U-Boot, open HAB, and the boot.scr way in.
+description: A live pull off a CA-1 rev 4, i.MX6 SoloLite, stock U-Boot, open HAB, and the boot.scr way in.
 sidebar:
   order: 1
   label: Overview & recon
@@ -69,7 +69,7 @@ Do not treat the vendor DT as a description of the hardware without checking
 whether the driver actually bound. Two more leftovers that matter:
 
 - `usdhc1`/`usdhc2` carry `cd-gpios`/`wp-gpios`. There's no card slot and no
-  write-protect switch on either — usdhc1 is a soldered SDIO radio and usdhc2 is a
+  write-protect switch on either: usdhc1 is a soldered SDIO radio and usdhc2 is a
   soldered eMMC.
 - **The `bus-width` properties are backwards relative to the pinmux.** The DT says
   usdhc1 is 8-bit and usdhc2 is 4-bit; the pin groups say usdhc1 has 6 pins
@@ -120,7 +120,7 @@ bootcmd = setenv hostname ca1-${ethaddr}; mmc dev ${mmcdev}; mmc dev ${mmcdev};
    takeover of the boot path that needs no serial console, no soldering and no
    bootloader reflash. Delete the file to go back to stock. **This is the
    recommended bring-up loop for this board.**
-2. **`zImage` + DTB on the FAT partition** — replace or add alongside.
+2. **`zImage` + DTB on the FAT partition**: replace or add alongside.
 3. **TFTP** (`loadtftp` / `netboot`), with `image_path=ca1`, `image=zImage`.
    `netboot` even does the DHCP itself.
 
@@ -143,12 +143,12 @@ a keypress. Verified the hard way on hardware and then confirmed from Control4's
 own U-Boot source (patch `260-uboot-enable-sha256-password-hash`): the autoboot
 break-in is **SHA-256 password-gated**, exactly like the EA's CEFDK. The build
 prints no "Hit any key" prompt, reads a line, hashes it, and compares against a
-baked-in 32-byte digest — **the identical hash as the EA**, which is not in the
+baked-in 32-byte digest: **the identical hash as the EA**, which is not in the
 GPL drop. Any wrong key just lets it autoboot. Do not plan around a U-Boot prompt.
 :::
 
 `fw_printenv`/`fw_setenv` are both present in the rootfs with a valid
-`/etc/fw_env.config`, so **the environment is readable and writable from Linux** —
+`/etc/fw_env.config`, so **the environment is readable and writable from Linux**,
 which, given the locked console, is the *only* way to change it.
 
 ### Recovery when a bad boot.scr hangs the box
@@ -157,7 +157,7 @@ Proven on hardware. A broken `boot.scr` or a kernel that hangs after
 `Starting kernel ...` leaves the box in a watchdog reboot loop with no network and
 no U-Boot console. The way out is all pre-`bootcmd` and needs no password:
 
-1. **Hold the recessed factory-restore button (gpio1,15 — NOT the main ID button,
+1. **Hold the recessed factory-restore button (gpio1,15, NOT the main ID button,
    gpio1,17) and apply power, keep holding ~10 s.** U-Boot's
    `check_factoryrestore()` reads that pin in its init sequence, *before* `bootcmd`
    runs `boot.scr`, and boots the stock recovery kernel from SPI-NOR. The LED goes
@@ -234,7 +234,7 @@ irreversible, though the fuse and the empty CSF already agree.
 
 ## Peripherals
 
-### UARTs — five, and the numbering is not the address order
+### UARTs: five, and the numbering is not the address order
 
 The i.MX6SL puts UART5 at `0x02018000`, *below* UART1 at `0x02020000`, and the DT
 aliases follow function rather than address:
@@ -268,17 +268,17 @@ the EA's MCU-routed combo ports, but plain Linux serial plus seven pins:
 
 | `/dev/gpio` name | GPIO | Boot dir/value |
 |---|---|---|
-| `serial_232_485` | 46 | out, 0 — protocol select |
-| `serial_duplex` | 40 | out, 0 — half/full duplex |
-| `serial_dx_en` | 41 | out, 1 — driver enable |
-| `serial_rx_en` | 44 | out, 0 — receiver enable |
-| `serial_te485` | 45 | out, 0 — RS-485 transmit enable |
-| `serial_fen` | 50 | out, 0 — failsafe enable |
-| `serial_loopback` | 51 | out, 0 — loopback test |
+| `serial_232_485` | 46 | out, 0: protocol select |
+| `serial_duplex` | 40 | out, 0: half/full duplex |
+| `serial_dx_en` | 41 | out, 1: driver enable |
+| `serial_rx_en` | 44 | out, 0: receiver enable |
+| `serial_te485` | 45 | out, 0: RS-485 transmit enable |
+| `serial_fen` | 50 | out, 0: failsafe enable |
+| `serial_loopback` | 51 | out, 0: loopback test |
 
 ### Radios
 
-**Z-Wave — Sigma Designs ZM5304** (500-series), on UART4. Identified from
+**Z-Wave: Sigma Designs ZM5304** (500-series), on UART4. Identified from
 `/control4/firmware/zwave/`, which contains only
 `serialapi_controller_static_ZM5304_<region>.hex`. `/dev/gpio/zwave_module` is a
 **presence sense input**. It reads `1`, so the module is fitted.
@@ -298,7 +298,7 @@ controller), and openHC's `zwave-bridge` drives it on `/dev/zwave`.
 The unit also supports an *external USB* Z-Wave dongle via a udev rule, but
 `interfacePriority=localInterface` means the onboard module wins.
 
-**Zigbee — an EM357 on UART5.** After a cold boot it sits in its serial
+**Zigbee: an EM357 on UART5.** After a cold boot it sits in its serial
 bootloader (`EM357 Serial Bootloader v4.7.2.0`), which echoes what it is sent.
 That is why the first probes here looked silent. Sending `2` (run) starts the
 NCP app, and an ASH reset is then answered with `1A C1 02 0B 0A 52 7E`, behind
@@ -308,7 +308,7 @@ library starts the app. On openHC, `zigbee` (S91ohczigbee) does, and
 `zigbee-bridge` then owns the radio. The app takes about 1.5 s to answer an ASH
 reset.
 
-### Wi-Fi + Bluetooth — one Realtek RTL8723BS
+### Wi-Fi + Bluetooth: one Realtek RTL8723BS
 
 SDIO device `024c:b723` on usdhc1, driven by an out-of-tree `8723bs.ko`, the only
 module loaded. The same package is the Bluetooth radio, which is why the GPIO
@@ -324,7 +324,7 @@ vendor:** `drivers/staging/rtl8723bs` has been in mainline since v4.12, so the
 1.25 MB out-of-tree module can be dropped for an in-tree driver.
 
 The part needs a 32.768 kHz slow clock, which on this board is generated by
-**PWM3** — the vendor DT node is `wireless-pwm-32K` with an out-of-tree
+**PWM3**: the vendor DT node is `wireless-pwm-32K` with an out-of-tree
 `compatible`. Mainline wants a `pwm-clock` provider plus `mmc-pwrseq-simple`
 instead.
 
@@ -335,9 +335,9 @@ instead.
 - **USB:** two EHCI root hubs, both host. Port power and over-current are handled
   by an out-of-tree `control4,usb-overcurrent` driver. Mainline covers this with a
   `regulator-fixed` as `vbus-supply` plus `over-current-active-low` on the USB node.
-- **LEDs:** an RGB status LED on three PWMs — `pwm1` red, `pwm2` blue, `pwm4`
+- **LEDs:** an RGB status LED on three PWMs: `pwm1` red, `pwm2` blue, `pwm4`
   green, via `pwm-leds`. (`pwm3` is the Wi-Fi 32 kHz clock, not an LED.)
-- **Button:** one `gpio-keys` entry emitting `KEY_F5` — the front setup/identify
+- **Button:** one `gpio-keys` entry emitting `KEY_F5`: the front setup/identify
   button.
 
 ### Full GPIO map
@@ -383,7 +383,7 @@ Work remaining, roughly in order:
 
 1. **A mainline DTS.** First draft is at `board/ca1/linux/c4-imx6sl-ca1.dts`, built
    from the pin groups decoded out of the vendor DTB. Its `fsl,pins` entries are
-   raw 6-tuples rather than `MX6SL_PAD_*` macros — correct, but a readability
+   raw 6-tuples rather than `MX6SL_PAD_*` macros: correct, but a readability
    cleanup is owed.
 2. **Boot it via `boot.scr`.** Non-destructive, reversible, no serial needed.
 3. **Wi-Fi on the in-tree `rtl8723bs`**, which needs the PWM3 32 kHz clock
@@ -402,6 +402,6 @@ Work remaining, roughly in order:
   naming scheme).
 - Which of `pwm1`/`pwm2`/`pwm4` drives which physical LED colour was taken from the
   DT labels, not measured.
-- `mtd4` "Reserved" (2.9 MB) — contents unexamined.
+- `mtd4` "Reserved" (2.9 MB): contents unexamined.
 - Whether the SPI-NOR `Recovery Kernel` is a full recovery ramdisk or just a
   kernel that then mounts p3.

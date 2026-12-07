@@ -11,7 +11,7 @@ retained debug symbols, source files `audio_ce53xx_hal.c/.h`,
 `audio_hal_render.c`, `audio_hal_capture.c`, `audio_hal_defs.h`.
 
 **Why this matters:** the SoC audio DSPs run signed firmware we can't replace,
-but the **I²S render path doesn't use them** — `audio_hal_render_start` contains
+but the **I²S render path doesn't use them**: `audio_hal_render_start` contains
 zero DSP, firmware or auth references. It's a conventional linked-list DMA plus
 I²S engine, which a normal ASoC platform driver can drive directly.
 
@@ -26,7 +26,7 @@ I²S engine, which a normal ASoC platform driver can drive directly.
 The MMIO base comes from an OSAL mapping call with a **3 MB** window; the
 decompile calls the base `aud_io_phys_base_addr`, device name `"AUD_IO"`.
 
-### The MMIO base — resolved off a live EA3
+### The MMIO base: resolved off a live EA3
 
 `aud_io_phys_base_addr` is `devh->devh_regs_phys_addr` in the OSAL handle. That
 is just the device's PCI BAR0:
@@ -55,12 +55,12 @@ Confirmed offsets:
 
 | Expression | Meaning |
 |---|---|
-| `0x1010 + dma*0x40` | `srcdma_start` — DMA source start |
-| `0x1038 + dma*0x40` | `srcdma_stop` — DMA source stop |
-| `0x101c + dma*0x40` | primary DMA control/status (55 write sites — by far the most-written) |
+| `0x1010 + dma*0x40` | `srcdma_start`: DMA source start |
+| `0x1038 + dma*0x40` | `srcdma_stop`: DMA source stop |
+| `0x101c + dma*0x40` | primary DMA control/status (55 write sites: by far the most-written) |
 | `0x2004 + tx*0x100` | TX control (12 sites) |
-| `0x2018 + tx*0x100` | `txSATRAddr` — TX start-address register |
-| `0x3018 + rx*0x100` | `rxSARRAddr` — RX start-address register |
+| `0x2018 + tx*0x100` | `txSATRAddr`: TX start-address register |
+| `0x3018 + rx*0x100` | `rxSARRAddr`: RX start-address register |
 
 Other fixed offsets seen: `0x2800`, `0x3000`, `0xc000`, `0xf000`.
 
@@ -124,14 +124,14 @@ AUDIO_IO_STATE         : RESET=0, RELEASE=1
 AUDIO_HAL_PLL_MODE     : MODE1=0, MODE4=1, MODE7=2, MODE12=3, MODE23=4, MODE15=5, MODE16=6
 ```
 
-## Bit fields — decoded
+## Bit fields: decoded
 
 The vendor writes fields through a helper taking 5-tuples terminated by zeros.
-**Every mask in every call satisfies `mask == ((1 << width) - 1) << bitpos`** —
+**Every mask in every call satisfies `mask == ((1 << width) - 1) << bitpos`**:
 nine fields in one call, six in another, six in a third, with no exceptions. That
 self-consistency is what makes the decode trustworthy rather than a guess.
 
-### DMA control — `0x101c + dma*0x40`
+### DMA control: `0x101c + dma*0x40`
 
 From the circular-buffer setup path:
 
@@ -149,9 +149,9 @@ From the circular-buffer setup path:
 
 From the start/arm sequence the same register is written with `[11:8] = 6` and
 everything else the same. So **`[11:8]` is the field that differs between
-"configured" (0) and "running" (6)** — the prime candidate for the DMA burst size.
+"configured" (0) and "running" (6)**: the prime candidate for the DMA burst size.
 
-### TX control — `0x2004 + tx*0x100`
+### TX control: `0x2004 + tx*0x100`
 
 | Bits | Width | Source | Meaning |
 |---|---|---|---|
@@ -174,7 +174,7 @@ into card 0's `analog0`. Stock keeps this pipeline running even when nothing
 plays, so the block is clocked and reads are safe there; on openHC it is not
 (see the warning below). Read-only throughout.
 
-**The base is right.** Stock maps `AUD_IO` as **64 KB at 0xdfa80000** — the
+**The base is right.** Stock maps `AUD_IO` as **64 KB at 0xdfa80000**: the
 `8086:2e60` function's BAR0 (01:06.2), the same base `ce5300-i2s` maps. The two
 `8086:2e5f` functions get only 8 KB each; they are the audio DSP cores, not the
 I²S path.
@@ -183,12 +183,12 @@ Static values while playing:
 
 | Register | Value | Reading |
 |---|---|---|
-| `+0x0000` | `0x00000007` | global — reads `0x1` under openHC; bits 1–2 are the first suspects for the sub-block enables |
-| `+0x000c` | `0x00000008` | global — exactly DMA0's per-stream `interrupt_mask` bit, the likely **interrupt mask register** (`imrx`) |
+| `+0x0000` | `0x00000007` | global: reads `0x1` under openHC; bits 1–2 are the first suspects for the sub-block enables |
+| `+0x000c` | `0x00000008` | global: exactly DMA0's per-stream `interrupt_mask` bit, the likely **interrupt mask register** (`imrx`) |
 | `+0x002c` | `0x00000180` | global |
 | `+0x0064` | `0x00000001` | global |
-| `+0x2000` TX0 | `0x00000021` | bit 0 set while running — the likely **stream enable** |
-| `+0x2004` TX0 ctrl | `0x0000f1e0` | pin0 ENABLE, pins 1–3 DISABLE, dsm STEREO — as decoded — but **bit 0 is 0 while playing**, so it is not the run bit |
+| `+0x2000` TX0 | `0x00000021` | bit 0 set while running: the likely **stream enable** |
+| `+0x2004` TX0 ctrl | `0x0000f1e0` | pin0 ENABLE, pins 1–3 DISABLE, dsm STEREO, as decoded, but **bit 0 is 0 while playing**, so it is not the run bit |
 | `+0x2008` | `0x00000005` | |
 | `+0x2010` | `0x00000100` | |
 | `+0x2014` | `0x00000008` | per-context config (TX1/TX2 hold `6` at `+0x14`), not the mask |
@@ -199,12 +199,12 @@ Static values while playing:
 | `+0x1014` DMA0 | `0xdfa82018` | destination = `AUD_IO + 0x2018`, the TX0 FIFO port (`txSATRAddr`) |
 | `+0x101c` DMA0 ctrl | `0xc0006696` | the descriptor's mode word with bit 31 (active) set |
 
-Moving while it plays — **the DMA position**:
+Moving while it plays: **the DMA position**:
 
 | Register | Reading |
 |---|---|
 | `+0x1008` / `+0x100c` | descriptor addresses, stepping in 32-byte units |
-| `+0x1010` (= `+0x1020`) | **current source address** inside the buffer — what `.pointer` needs |
+| `+0x1010` (= `+0x1020`) | **current source address** inside the buffer: what `.pointer` needs |
 | `+0x1018` | bytes left in the current descriptor |
 
 The descriptors themselves, read from RAM (32 bytes each, a ring):
@@ -222,7 +222,7 @@ So a period here is 3840 bytes (960 stereo 16-bit frames, 20 ms at 48 kHz).
 timestamp counters, not gating. The SoC's Clock and Reset Unit, `00:00.2`
 (`8086:2e52`), has a 256-byte register block at **0xbfffef00** that stock's
 OSAL maps; its values on a playing stock unit are the reference for finding the
-bits that ungate audio — read the same block on openHC and compare:
+bits that ungate audio: read the same block on openHC and compare:
 
 ```
 +00 000003fc  +04 00020283  +08 000001e3  +0c 0000f843  +10 00000017  +14 0000e7e3
@@ -237,7 +237,7 @@ bits that ungate audio — read the same block on openHC and compare:
 
 From `audio_hal_render_start`:
 
-1. If `buffer_mode == LINKED_LIST`: three writes — descriptor base, size, mode.
+1. If `buffer_mode == LINKED_LIST`: three writes: descriptor base, size, mode.
 2. Then an or-bits, a read and a write on the TX block: enable, read the
    interrupt-mask register, write it back with this stream's `interrupt_mask` bit
    set.
@@ -254,5 +254,5 @@ drive the audio PLL, and the ADAU wants a matching MCLK.
 ## The other half is already GPL
 
 The codec, SigmaDSP core, DAI and machine driver are published in Control4's own
-kernel patch series — 33 files with zero `ismd_` references. **Only the PCM/DMA
+kernel patch series: 33 files with zero `ismd_` references. **Only the PCM/DMA
 platform component is missing**, and this map is what is needed to write it.

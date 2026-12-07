@@ -1,6 +1,6 @@
 ---
 title: Kernel configuration
-description: Why the EA kernel fragments set what they set — the command line and RAM map, the copy-window size budget, the fat real kernel, the SoC drivers and each feature's kernel half.
+description: Why the EA kernel fragments set what they set, the command line and RAM map, the copy-window size budget, the fat real kernel, the SoC drivers and each feature's kernel half.
 sidebar:
   order: 15
 ---

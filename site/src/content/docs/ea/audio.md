@@ -1,6 +1,6 @@
 ---
 title: Audio
-description: HDMI audio from the CE5300's HDMI transmitter on every EA, and the EA3's I2S into an ADAU1451 SigmaDSP — what runs and what is still inferred.
+description: HDMI audio from the CE5300's HDMI transmitter on every EA, and the EA3's I2S into an ADAU1451 SigmaDSP, what runs and what is still inferred.
 sidebar:
   order: 8
 ---
@@ -80,7 +80,7 @@ CEFDK's link untouched.
 **Heard** (EA1, 2026-10-27, from userspace with `devmem`, the driver's
 sequence): a 1 kHz tone out of an HDMI monitor's speakers, picture intact. The
 DMA walks a looping descriptor, the FIFO never drops below its refill
-threshold, and the transmitter measures CTS = 27000 at 480p — 27 MHz with
+threshold, and the transmitter measures CTS = 27000 at 480p: 27 MHz with
 N = 6144, exactly 48 kHz. Samples are **MSB-aligned** in the 32-bit word
 (`S32_LE`): the same tone LSB-aligned is ~60 dB down, inaudible.
 
@@ -116,17 +116,17 @@ Heard with both fixes: Minecraft's own music (`calm1`, `piano3`) through
 
 The ADAU1451 codec sits at I²C address `0x38` on the CE5300's **fourth** I²C
 controller. Mainline's `i2c-pxa-pci.c` hardcodes `CE4100_PCI_I2C_DEVS 3`, so that
-bus is never created and the codec is simply unreachable — `i2cdetect` finds
+bus is never created and the codec is simply unreachable: `i2cdetect` finds
 nothing at `0x38` on any bus, and buses 1 and 2 come up completely empty.
 
 The PCI function really does expose four BARs:
 
 | BAR | Address | Adapter |
 |---|---|---|
-| 0 | `0xdffe0500` | i2c-0 — lm75 @0x48, RTC @0x68 |
+| 0 | `0xdffe0500` | i2c-0: lm75 @0x48, RTC @0x68 |
 | 1 | `0xdffe0600` | i2c-1 |
 | 2 | `0xdffe0700` | i2c-2 |
-| 3 | `0xdffe0e00` | **i2c-3 — the codec** |
+| 3 | `0xdffe0e00` | **i2c-3: the codec** |
 
 The fourth address is **discontiguous**, which is why it went unnoticed. Proof it
 is the same controller block: on a live EA3 its registers at `+0x14`/`+0x18` read
@@ -182,17 +182,17 @@ it boots a program from an EEPROM, was wrong: read on hardware under openHC, the
 part had its PLL off, its core idle and its RAM random. So openHC loads three
 things at bind, in the order of the datasheet's initialization sequence:
 
-1. **The register init** — PLL (24.576 MHz MCLK ÷8 ×96 = 294.912 MHz), power,
-   serial ports, ASRC, output routing, pads — decoded from a stock unit's
+1. **The register init**: PLL (24.576 MHz MCLK ÷8 ×96 = 294.912 MHz), power,
+   serial ports, ASRC, output routing, pads: decoded from a stock unit's
    registers into `ea3.json`, one line and one meaning per register. The driver
    waits for the PLL to lock part-way: until it does, the part answers nothing.
-2. **The program** — openHC's own, built by SigmaStudio+ in CI and handed to
+2. **The program**: openHC's own, built by SigmaStudio+ in CI and handed to
    the image build (`BR2_PACKAGE_ADAU1451_FW_PROGRAM`). It is never committed.
-3. **The parameters** — the knob tables, computed from openHC's designs.
+3. **The parameters**: the knob tables, computed from openHC's designs.
 
 Then it starts the core and checks the program's version cell. A build with no
 program yet gets a firmware file with parameters only, and the driver writes
-nothing to a DSP that is not already running the program they belong to — which,
+nothing to a DSP that is not already running the program they belong to, which,
 after reset, it never is.
 
 The knob addresses in `ea3.json` are those of the program a stock unit runs,
@@ -203,12 +203,12 @@ with another layout brings its own addresses:
 
 | Knob | Design |
 |---|---|
-| Bass, Treble | RBJ shelves at 120 Hz / 8 kHz, ±12 dB — the HC-800's software tone stage |
-| Balance | linear, one side to silence — the HC-800's |
+| Bass, Treble | RBJ shelves at 120 Hz / 8 kHz, ±12 dB: the HC-800's software tone stage |
+| Balance | linear, one side to silence: the HC-800's |
 | EQ 31 Hz … 16 kHz | ten RBJ peaking bands, Q 1.414, ±12 dB |
 
-`board/ea/common/firmware/dsp/adau1451/ea3.json` is the whole configuration —
-register init, cells, tables, designs — and `mkfw.py` builds it, with the
+`board/ea/common/firmware/dsp/adau1451/ea3.json` is the whole configuration:
+register init, cells, tables, designs, and `mkfw.py` builds it, with the
 program when there is one, into the kernel's SigmaDSP firmware format
 (`/lib/firmware/openhc/adau1451-ea3.bin`). The board DTB names the file and the
 program's version cell (`control4,program-version`). audiod reads the same profile for
@@ -235,7 +235,7 @@ through ALSA on the stock image. The line in reaches the ADAU1451, through the
 AK4621's ADC; the coax in is the CE5300's own S/PDIF receiver, not the DSP's
 ([below](#coax-out-and-in)).
 
-Card 1's mixer controls are a full 10-band graphic EQ plus tone and loudness —
+Card 1's mixer controls are a full 10-band graphic EQ plus tone and loudness:
 that's the ADAU1451 program, not a generic codec.
 
 The fixed output preferences, from `/etc/hdmi_hpd.cfg`: S/PDIF at 96 kHz /
@@ -249,8 +249,8 @@ link.
 filenames and struct layouts. The vendor HAL writes registers through a helper
 taking repeated 5-tuples of `(reg_offset, bit_pos, bit_width, bit_mask, value)`.
 
-**Every observed tuple satisfies `bit_mask == ((1 << bit_width) - 1) << bit_pos`**
-— nine fields in one call, six in another, six in a third, with no exceptions.
+**Every observed tuple satisfies `bit_mask == ((1 << bit_width) - 1) << bit_pos`**:
+nine fields in one call, six in another, six in a third, with no exceptions.
 That redundancy is what makes the decode trustworthy rather than a guess: a wrong
 field order breaks the invariant immediately.
 
@@ -278,8 +278,8 @@ the DSP and DAC.
 A stock unit was read while it played (2026-10-26; the
 [register map](/ea/audio-regmap/#measured-on-a-stock-unit-while-it-plays) has
 the capture), and the driver now follows it: the base, the descriptor format and
-its mode word, the DMA context's registers — and with them **the playback
-position** (`+0x1010`, the current source address), which `.pointer` reads — and
+its mode word, the DMA context's registers, and with them **the playback
+position** (`+0x1010`, the current source address), which `.pointer` reads, and
 TX0's configuration. Periods are paced by a timer from that position, so no
 interrupt is needed. Measured on an EA3 (2026-11-03), first with DMA 0 driven
 by hand from a reserved buffer, then through ALSA:
@@ -292,7 +292,7 @@ by hand from a reserved buffer, then through ALSA:
 2. **Stop** is flow control: `STOP_AFTER` (bit 28) on every descriptor, and the
    engine halts at the end of the one it is in, clearing bit 31. Writing the
    registers of a busy or stalled context **hung the SoC**, twice.
-3. ~~**The ungate**~~ — solved: the block was held in its own reset (global
+3. ~~**The ungate**~~: solved: the block was held in its own reset (global
    `+0x00` bit 1), and `ce5300-i2s` now releases it and starts TX0 at probe,
    which is what clocks the DSP ([below](#what-is-left)).
 
@@ -406,7 +406,7 @@ with the device already enabled.
    DSP controls and `ReadBack DSP Program` reads the version cell. `PLL did not
    lock` means no MCLK reaches the DSP. Without a program the driver leaves the
    DSP alone and there are no DSP controls.
-3. **Find the ungate** — reads first, then one write at a time. Every write
+3. **Find the ungate**: reads first, then one write at a time. Every write
    below is a test: do it on a **RAM-booted** openHC (`ohc.ramboot=1`), never a
    flashed kernel, and expect to power-cycle if a read hangs.
    1. Read the Clock and Reset Unit (`00:00.2`, registers at `0xbfffef00`) and
@@ -418,7 +418,7 @@ with the device already enabled.
 
       Every register that differs is a candidate clock-enable or reset bit.
    2. Read `AUD_IO +0x00` (`devmem 0xdfa80000 32`, proven safe): `0x1` here,
-      `0x7` on stock. Its bits 1–2 are the first suspects — the block's own
+      `0x7` on stock. Its bits 1–2 are the first suspects: the block's own
       sub-block enables.
    3. Try the cheapest first: set `AUD_IO +0x00` to `0x7`, then read one TX
       register (`devmem 0xdfa82000 32`). If that hangs or answers nothing, set
@@ -549,7 +549,7 @@ block reads zero; nothing initializes it. It gates no peripheral clock.
   (`+0x2004` `0xf1e0`, `+0x2008` 5, `+0x2010` `0x100`, `+0x2014` 8, `+0x201c`
   `0x3f`), its run bit (`+0x2000` = `0x21`), and **a few words written to its
   FIFO** (`+0x2018`); without data, no clocks. They keep running after the FIFO
-  drains, and the ADAU1451's core runs on them — the test tone reaches the
+  drains, and the ADAU1451's core runs on them: the test tone reaches the
   analog out ([DSP README](https://github.com/The1TrueJoe/openHC/tree/main/board/ea/common/firmware/dsp/adau1451)).
   Global `+0x2c` (`0x180` on stock) is not needed for this. `ce5300-i2s`
   now does all of it at probe, in stock's order (`audio_ce53xx_hal_io_reset_hw`:

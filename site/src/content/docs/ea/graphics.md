@@ -102,7 +102,7 @@ whole box, four threads:
 
 | Page | Frame rate (p95 frame) | CPU, GPU painting | CPU, WebKit's default (CPU and GPU) |
 |---|---|---|---|
-| the dashboard, idle | — | 2% | 5% |
+| the dashboard, idle | n/a | 2% | 5% |
 | six cards animated with CSS transforms | 61.5 fps (17 ms) | 10% | 9% |
 | full-screen repaint every frame (gradient and text) | 18.1 fps (65 ms) | 14% | 55%, at 13.1 fps (93 ms) |
 | 2D canvas, 200 rectangles a frame | 29.3 fps (47 ms) | 18% | 18% |
@@ -157,7 +157,7 @@ uses the same cursor.
 ## The constraint that actually decides the UI: RAM
 
 Measured on the live EA3: **186 MB**. That's very likely below what a modern
-browser engine needs — it is multi-process, with a UI process and a web process
+browser engine needs, it is multi-process, with a UI process and a web process
 each carrying its own heap.
 
 Except the memory is there. CEFDK's e820 map:
@@ -176,10 +176,10 @@ SoC is a set-top box, and a controller running a launcher isn't one.
 | Check | Result |
 |---|---|
 | `/proc/iomem` claims inside the 1.8 GB | exactly one: the framebuffer at `0x7fc00000` (then `ce5300-fb`, now simplefb from the board DTB) |
-| does DRAM exist at the top of the range? | yes — simplefb draws through it and the panel shows it |
+| does DRAM exist at the top of the range? | yes: simplefb draws through it and the panel shows it |
 | write test at `0x40000000` (1 GB) | `0xa5a5a5a5` and `0x5a5a5a5a` both read back; original restored |
-| aliasing into low memory? | no — neighbour word undisturbed, low addresses read different values |
-| has anything written it since boot? | no — much of it still holds CEFDK's address-walking test pattern |
+| aliasing into low memory? | no: neighbour word undisturbed, low addresses read different values |
+| has anything written it since boot? | no: much of it still holds CEFDK's address-walking test pattern |
 
 `memmap=1024M@0x10000000` takes 1 GB starting at 256 MB and stops well short of
 the framebuffer, which would put the box at ~1.2 GB.

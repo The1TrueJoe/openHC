@@ -53,7 +53,7 @@ falconfalls.
 
 | Function | ID | Driver | Node | Notes |
 |---|---|---|---|---|
-| 00:01.0 | 8086:0700 | — | `pci@1,0` | A/V bridge to bus 1 |
+| 00:01.0 | 8086:0700 | n/a | `pci@1,0` | A/V bridge to bus 1 |
 | 01:06.2 | 8086:2e60 | ce5300-i2s | `audio` | See [audio](/ea/audio/). |
 | 01:0b.0 | 8086:2e66 | (none) | `serial@b,0` | UART1's PCI face. **Disabled**, see below. |
 | 01:0b.1 | 8086:2e67 | gpio-intelce | `gpio` | 4 banks × 32 lines, base 0 |

@@ -23,8 +23,8 @@ the part.
 
 ## One source tree, two parts
 
-The IO MCU speaks the same host protocol — [DLE/STX over a
-UART](/shared/io-mcu/) — across the whole line, but the silicon underneath isn't
+The IO MCU speaks the same host protocol: [DLE/STX over a
+UART](/shared/io-mcu/): across the whole line, but the silicon underneath isn't
 the same part: a Cortex-M4 on the EA family, a Cortex-M3 on the HC-800. So the
 tree is a hardware-free core (protocol, pin-table checks, IR engine, the
 application) plus a HAL per part, and the constants it shares with the kernel
@@ -60,6 +60,6 @@ pushes parameter RAM, and at 48 kHz it writes nothing at all, so openHC's driver
 drops `request_firmware` entirely. See [audio](/ea/audio/).
 
 **The EM357** already has its NCP application flashed on every unit's radio. Our
-software only tells the existing image to *run* — bootloader option `2`. The `.ebl`
+software only tells the existing image to *run*: bootloader option `2`. The `.ebl`
 stays on the user's own device. See
 [the EA1's Zigbee section](/ea/ea1/#zigbee-the-bootloader-trap).

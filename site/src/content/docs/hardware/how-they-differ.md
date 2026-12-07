@@ -1,6 +1,6 @@
 ---
 title: Four machines, four ways in
-description: The structural comparison — what kind of computer each board is, and what that implies about opening it.
+description: The structural comparison, what kind of computer each board is, and what that implies about opening it.
 sidebar:
   order: 2
 ---
@@ -19,8 +19,8 @@ Every board answered differently, and the answer was never the obvious one.
 | Board | Cheapest way in | What it verifies | Writes flash? |
 |---|---|---|---|
 | **EA1** | CEFDK `bootlinux` from the mfg-mode shell | `0xAA55` + `HdrS` and nothing else | no |
-| **EA3** | CEFDK `script` autorun → `bootlinux` | same — the autorun runs *before* the verifying path | SPI-NOR MFH item + a raw eMMC gap |
-| **CA-1** | a `boot.scr` on the eMMC's vfat partition | nothing — `bootcmd` never calls `hab_auth_img` | one file on a FAT partition |
+| **EA3** | CEFDK `script` autorun → `bootlinux` | same: the autorun runs *before* the verifying path | SPI-NOR MFH item + a raw eMMC gap |
+| **CA-1** | a `boot.scr` on the eMMC's vfat partition | nothing: `bootcmd` never calls `hab_auth_img` | one file on a FAT partition |
 | **HC-800** | a third entry in GRUB's `menu.lst` | nothing anywhere in the chain | two files + one text edit |
 | **IOX v1** | U-Boot `bootcmd` → `nboot` from the NAND half stock never partitioned (or `run tst` to netboot) | nothing | a 32 MiB slot stock doesn't use, plus U-Boot environment variables |
 
@@ -50,7 +50,7 @@ Intel CE media stack that openHC never loads.
 ### The HC-800 is a PC
 
 Lite-On motherboard, AMI BIOS with real DMI/SMBIOS, Atom D525, SATA SSD, GRUB
-0.97. Every driver it needs — `ahci`, `r8169`, `snd_hda_intel`, `i2c_i801`,
+0.97. Every driver it needs: `ahci`, `r8169`, `snd_hda_intel`, `i2c_i801`,
 `lpc_ich`, `iTCO_wdt`, `8250`, has been mainline for a decade, so **openHC
 needs zero kernel patches for this board**. No SoC resurrection, no
 de-device-tree patching, no board DTS to reconstruct.
@@ -85,7 +85,7 @@ into frameworks that still exist because the da850 platform keeps the DaVinci
 subsystem alive.
 
 That sounds worse than it is. **Every peripheral driver the board needs is still
-in 7.1** — `gpio-davinci`, `ti-aemif`, `davinci_nand`, `dm9000`, `8250`, `edma`,
+in 7.1**: `gpio-davinci`, `ti-aemif`, `davinci_nand`, `dm9000`, `8250`, `edma`,
 `i2c-davinci`, `davinci_wdt`, because da850 uses them all. What was removed was
 only the SoC glue.
 
@@ -125,6 +125,6 @@ composed from feature sets rather than copied.
 Nothing else in the line shares anything. Four SoCs, four bootloaders, four
 device-tree situations, two IO architectures and one board with no IO at all.
 The shared surface across the whole tree is the Buildroot scaffolding, the
-`board.env`-driven init, and the IO-MCU protocol between the EA and HC families
-— and even that protocol runs on two different Cortex-M cores that can't share
+`board.env`-driven init, and the IO-MCU protocol between the EA and HC families,
+and even that protocol runs on two different Cortex-M cores that can't share
 a build.

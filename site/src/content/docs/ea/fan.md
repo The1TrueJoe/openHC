@@ -1,6 +1,6 @@
 ---
 title: Fan and thermal
-description: How the kernel runs the EA fan from the device tree — the 100 kHz PWM, the EA-3 v2's switched fan, the 30% floor, the trip curve, manual control and the 95 °C poweroff.
+description: How the kernel runs the EA fan from the device tree, the 100 kHz PWM, the EA-3 v2's switched fan, the 30% floor, the trip curve, manual control and the 95 °C poweroff.
 sidebar:
   order: 12
 ---
