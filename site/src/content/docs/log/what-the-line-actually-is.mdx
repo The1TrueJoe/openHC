@@ -1,7 +1,7 @@
 ---
 title: The line
 topic: Recon
-summary: Six model numbers, one case design, one root password. Five unrelated computers underneath.
+summary: EA-1, EA-3, EA-5, HC-250, HC-800, CA-1. Five unrelated computers in matching cases.
 description: What the Control4 controller line is, board by board, from the device trees.
 sidebar:
   order: 1
@@ -10,9 +10,14 @@ sidebar:
 
 import Topology from '../../../components/Topology.astro';
 
-Control4 sells a controller line. EA-1, EA-3, EA-5, HC-250, HC-800, CA-1.
-Matching cases. One userspace. One root password on every unit shipped:
-`t0talc0ntr0l4!`.
+This started with one box and one goal: run my own IO firmware on a Control4 IO
+Extender and get off Control4's cloud. It grew to eleven board profiles because
+the first assumption was wrong.
+
+It was a reasonable assumption. Control4 sells a controller *line* — EA-1, EA-3,
+EA-5, HC-250, HC-800, CA-1, in matching cases, running matching-looking
+firmware, with the same root password on every unit. (`t0talc0ntr0l4!`, and no,
+that isn't the hard part.) It looks like one platform in several sizes.
 
 Underneath are five unrelated computers.
 
@@ -27,11 +32,10 @@ Underneath are five unrelated computers.
 | IO Extender V1 | TI DaVinci DM355 | ARMv5 | U-Boot 1.2.0 | NAND |
 
 Five architectures. Five bootloaders. Five storage formats for the kernel.
-Nothing below userspace is shared.
 
 Board revisions are named after Lego sets. `ninjago` is the EA-1 and EA-3.
-`garmadon` is the EA-5. `emmet` is the CA-1. `hammer` is the IO Extender. It is
-the fastest way to tell which platform a file in the GPL drop belongs to.
+`garmadon` is the EA-5. `emmet` is the CA-1. `hammer` is the IO Extender.
+Charming, and also how the GPL drop names its files: `board-hammer.c`.
 
 ## EA-1 and EA-3 are one computer
 
@@ -44,13 +48,12 @@ exactly:
 ```
 
 The difference is which parts are populated, plus one fuse. EA-3 support is a
-board profile, not a port.
+board profile.
 
 ## What is actually on the CE5300
 
-Everything on an EA board hangs off one PCI bridge. The SoC puts almost nothing
-on bus 0. Function `1,0` is an A/V bridge, and every device worth having is
-behind it on bus 1.
+Everything on an EA board hangs off one PCI bridge. Bus 0 carries one device.
+Function `1,0` is an A/V bridge. Every other device sits behind it on bus 1.
 
 <Topology
   source="board/ea/common/kernel/arch/x86/boot/dts/ce5300.dtsi"
@@ -93,17 +96,17 @@ behind it on bus 1.
 
 Three things in that tree cost real time.
 
-The UARTs carry `clock-frequency = <14745600>`. That is eight times standard. A
-mainline kernel asked for 115200 drives the wire at 921600. CEFDK knows the real
-clock and prints correctly. The kernel does not.
+The UARTs carry `clock-frequency = <14745600>`. That is eight times standard.
+Without that property a mainline kernel asked for 115200 drives the wire at
+921600. CEFDK carries the real divisor and prints clean at 115200.
 
 Function `b,0` is the PCI face of the same UART that appears at `0x2f8`. Binding
 it takes the legacy port away. The IO microcontroller is on that port. The node
 ships `status = "disabled"`.
 
-The boot flash is on its own controller, not the SSP. Separate PCI function,
-separate driver. CEFDK lives in a different chip from the eMMC. Destroying the
-eMMC does not brick the unit.
+The boot flash has its own controller at `17,0`. The SSP is `b,4`. CEFDK lives
+in the SPI-NOR. The kernel and rootfs live in the eMMC. Erasing the eMMC leaves
+the bootloader running.
 
 ## The flash layout
 
@@ -118,8 +121,8 @@ write goes through it.
 
 ## The straps say which board this is
 
-The EA family exports seven GPIO lines as `board_id0..6`. They are two fields,
-not one number:
+The EA family exports seven GPIO lines as `board_id0..6`. They decode as two
+fields:
 
 ```
 board_id0..3  ->  revision   1,0,0,1 = 9   ( = /proc/c4board/revision )
@@ -128,16 +131,15 @@ board_id4..6  ->  type       0,1,0   = 2   ( = /proc/c4board/type     )
 
 Type 1 is an EA-1. Type 2 is an EA-3. The low nibble is the PCB revision.
 
-The HC-800 reuses three strap lines for something else. They read `100b` = 4,
-and that is the board *revision*. Its `type` is 0. From `hc800.dts`:
+The HC-800 reuses three strap lines. They read `100b` = 4. On that board the
+field is the revision and `type` is 0. From `hc800.dts`:
 
 ```
 /* 32 */ "", "", "board_id0", "", "", "", "board_id1", "board_id2";
 ```
 
-Lines 34, 38, 39. Not contiguous. The CA-1 is also type 0 and identifies itself
-by name instead. The strap convention is an EA-family thing. Assume it is
-line-wide and you get a confident wrong auto-detect.
+Lines 34, 38 and 39. The CA-1 reads type 0 and carries its name in the device
+tree. The strap decode covers the EA family only.
 
 ## What root on a stock unit buys
 
@@ -147,10 +149,9 @@ register through `/dev/mem`, because stock leaves `CONFIG_STRICT_DEVMEM` unset.
 
 Nearly every fact on this site was first seen that way.
 
-It does not buy the boot chain. On an EA board the kernel is not a file. It sits
-in a raw eMMC region that the bootloader finds through its own header table.
-Replacing it is a flash write, not an edit. And the bootloader is in a different
-chip.
+The boot chain sits outside it. On an EA board the kernel lives in a raw eMMC
+region that the bootloader finds through its own header table. Replacing it
+means writing flash. The bootloader is in the other chip.
 
 ## The sources
 
@@ -164,16 +165,13 @@ Directory listing is off. A per-version XML index lists every file with size and
 MD5. The DM355 unit runs OS 2.9.1 and that directory 403s. `2.9.0.525559-res`
 and `2.10.0.540110-res` both return 200 and carry identical DM355 sources.
 
-Each archive is a pristine upstream tarball plus a `patches/` directory. That is
-a better disclosure than most. It includes the DM355 board file and the custom
-IO drivers as patches. It leaves out three driver bodies it should not have, and
-[the DM355 port](/log/resurrecting-a-dead-soc/) covers which.
+Each archive is a pristine upstream tarball plus a `patches/` directory. The
+DM355 board file and the custom IO drivers are in there as patches. Three driver
+bodies are missing: `c4fpga.c`, `c4gpio.c` and `c4irout.c`.
+[The DM355 port](/log/resurrecting-a-dead-soc/) covers them.
 
 Newer drops are at [open-source.control4.com](https://open-source.control4.com/), unauthenticated.
 `OS-3.3.1.zip` is 2.59 GB and is the last one covering the EA-1. OS-4.x moved to
 i.MX and dropped both tarballs. The kernel side is redistributable and does not
 compile as shipped. The bootloader is proprietary on every file. Graphics are
 not in there at all. Details are on the [GPL source page](/shared/gpl-source/).
-
-One patch in that drop decides the next six months of work. It moves a fuse
-check from one register offset to another.
