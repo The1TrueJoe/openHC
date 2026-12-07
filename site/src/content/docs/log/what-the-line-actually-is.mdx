@@ -1,0 +1,179 @@
+---
+title: The line
+topic: Recon
+summary: Six model numbers, one case design, one root password. Five unrelated computers underneath.
+description: What the Control4 controller line is, board by board, from the device trees.
+sidebar:
+  order: 1
+  label: The line
+---
+
+import Topology from '../../../components/Topology.astro';
+
+Control4 sells a controller line. EA-1, EA-3, EA-5, HC-250, HC-800, CA-1.
+Matching cases. One userspace. One root password on every unit shipped:
+`t0talc0ntr0l4!`.
+
+Underneath are five unrelated computers.
+
+## The five
+
+| Model | SoC | Arch | Bootloader | Where the kernel lives |
+|---|---|---|---|---|
+| EA-1 / EA-3 / EA-5 | Intel Atom CE5310 | i686 | Intel CEFDK | raw eMMC, Intel container |
+| HC-800 | Atom D525 + NM10 | x86_64-capable | AMI BIOS → GRUB 0.97 | a file on ext3 |
+| HC-250 | TI OMAP3630 | ARMv7 | X-Loader → U-Boot 2011.03 | NAND |
+| CA-1 | i.MX6 SoloLite | ARMv7 | U-Boot 2014.04 | FAT partition |
+| IO Extender V1 | TI DaVinci DM355 | ARMv5 | U-Boot 1.2.0 | NAND |
+
+Five architectures. Five bootloaders. Five storage formats for the kernel.
+Nothing below userspace is shared.
+
+Board revisions are named after Lego sets. `ninjago` is the EA-1 and EA-3.
+`garmadon` is the EA-5. `emmet` is the CA-1. `hammer` is the IO Extender. It is
+the fastest way to tell which platform a file in the GPL drop belongs to.
+
+## EA-1 and EA-3 are one computer
+
+Same CE5310. Same ~1.5 GB. Same eMMC layout. Same CEFDK build. Same board
+codename. Byte-identical IO-MCU firmware. The kernel version string matches
+exactly:
+
+```
+3.12.74 #8-140-ninjago.1
+```
+
+The difference is which parts are populated, plus one fuse. EA-3 support is a
+board profile, not a port.
+
+## What is actually on the CE5300
+
+Everything on an EA board hangs off one PCI bridge. The SoC puts almost nothing
+on bus 0. Function `1,0` is an A/V bridge, and every device worth having is
+behind it on bus 1.
+
+<Topology
+  source="board/ea/common/kernel/arch/x86/boot/dts/ce5300.dtsi"
+  rails={[
+    {
+      name: 'pci@80000000',
+      kind: 'bus 0',
+      nodes: [
+        { at: '1,0', id: '8086:0700', drv: 'pci bridge', name: 'A/V bridge', note: 'everything below is on bus 1' },
+      ],
+    },
+    {
+      name: 'bus 1',
+      kind: 'behind the A/V bridge',
+      nodes: [
+        { at: '6,2', id: '8086:2e60', drv: 'ce5300-i2s', name: 'I2S audio' },
+        { at: '8,0', id: '8086:2e61', drv: 'ce5300-drm', name: 'display controller', note: 'pipe A feeds the HDMI transmitter' },
+        { at: '8,2', id: '8086:2e63', drv: 'ce5300-hdmi', name: 'HDMI transmitter', note: 'DRM bridge, own DDC master and audio DMA' },
+        { at: 'b,0', id: '8086:2e66', drv: '—', name: 'UART1 PCI face', note: 'disabled on purpose: binding it kills legacy 0x2f8', off: true },
+        { at: 'b,1', id: '8086:2e67', drv: 'gpio-intelce', name: 'GPIO', note: '4 banks x 32, base 0, no interrupts' },
+        { at: 'b,2', id: '8086:2e68', drv: 'i2c-pxa-pci', name: 'i2c0 – i2c3', note: 'one adapter per BAR' },
+        { at: 'b,4', id: '8086:2e6a', drv: 'spi-pxa2xx-pci', name: 'SSP', note: 'the BCM53125 sits here on EA-3 and EA-5' },
+        { at: 'b,6', id: '8086:089f', drv: 'pwm-ce5300', name: 'PWM', note: 'channel 2 is the fan' },
+        { at: 'c,0', id: '8086:2e6e', drv: 'e1000', name: 'gigabit MAC' },
+        { at: 'd,1', id: '192e:0101', drv: 'ehci-pci', name: 'rear USB' },
+        { at: '17,0', id: '8086:08a0', drv: 'spi-ea-ce5xx', name: 'boot-flash controller', note: '16 MB S25FL127S — CEFDK lives here' },
+      ],
+    },
+    {
+      name: 'isa',
+      kind: 'legacy I/O, timer-polled, no interrupts',
+      nodes: [
+        { at: '0x3f8', drv: '8250', name: 'uart0 — console' },
+        { at: '0x2f8', drv: '8250', name: 'uart1 — IO microcontroller', note: '460800, not 115200' },
+        { at: '0x2e8', drv: '8250', name: 'uart3' },
+      ],
+    },
+  ]}
+/>
+
+Three things in that tree cost real time.
+
+The UARTs carry `clock-frequency = <14745600>`. That is eight times standard. A
+mainline kernel asked for 115200 drives the wire at 921600. CEFDK knows the real
+clock and prints correctly. The kernel does not.
+
+Function `b,0` is the PCI face of the same UART that appears at `0x2f8`. Binding
+it takes the legacy port away. The IO microcontroller is on that port. The node
+ships `status = "disabled"`.
+
+The boot flash is on its own controller, not the SSP. Separate PCI function,
+separate driver. CEFDK lives in a different chip from the eMMC. Destroying the
+eMMC does not brick the unit.
+
+## The flash layout
+
+```
+0x000000  cefdk       512 KB   the bootloader
+0x080000  mfh           2 KB   Master Flash Header, SHA-256 protected
+0x080800  mfh-items   ~15.5 MB item payloads
+```
+
+All three are `read-only` in the tree. `mtd0` stays the whole chip and every
+write goes through it.
+
+## The straps say which board this is
+
+The EA family exports seven GPIO lines as `board_id0..6`. They are two fields,
+not one number:
+
+```
+board_id0..3  ->  revision   1,0,0,1 = 9   ( = /proc/c4board/revision )
+board_id4..6  ->  type       0,1,0   = 2   ( = /proc/c4board/type     )
+```
+
+Type 1 is an EA-1. Type 2 is an EA-3. The low nibble is the PCB revision.
+
+The HC-800 reuses three strap lines for something else. They read `100b` = 4,
+and that is the board *revision*. Its `type` is 0. From `hc800.dts`:
+
+```
+/* 32 */ "", "", "board_id0", "", "", "", "board_id1", "board_id2";
+```
+
+Lines 34, 38, 39. Not contiguous. The CA-1 is also type 0 and identifies itself
+by name instead. The strap convention is an EA-family thing. Assume it is
+line-wide and you get a confident wrong auto-detect.
+
+## What root on a stock unit buys
+
+Recon. `/proc/config.gz` where it exists. The vendor init scripts. Which process
+holds which file descriptor. GPIO alias names. Firmware manifests. A fuse
+register through `/dev/mem`, because stock leaves `CONFIG_STRICT_DEVMEM` unset.
+
+Nearly every fact on this site was first seen that way.
+
+It does not buy the boot chain. On an EA board the kernel is not a file. It sits
+in a raw eMMC region that the bootloader finds through its own header table.
+Replacing it is a flash write, not an edit. And the bootloader is in a different
+chip.
+
+## The sources
+
+Control4 publishes GPL source. The old scheme is still live on S3:
+
+```
+http://update.control4.com/open_src/<VERSION>-res/src/<name>+patches.tar.gz
+```
+
+Directory listing is off. A per-version XML index lists every file with size and
+MD5. The DM355 unit runs OS 2.9.1 and that directory 403s. `2.9.0.525559-res`
+and `2.10.0.540110-res` both return 200 and carry identical DM355 sources.
+
+Each archive is a pristine upstream tarball plus a `patches/` directory. That is
+a better disclosure than most. It includes the DM355 board file and the custom
+IO drivers as patches. It leaves out three driver bodies it should not have, and
+[the DM355 port](/log/resurrecting-a-dead-soc/) covers which.
+
+Newer drops are at [open-source.control4.com](https://open-source.control4.com/), unauthenticated.
+`OS-3.3.1.zip` is 2.59 GB and is the last one covering the EA-1. OS-4.x moved to
+i.MX and dropped both tarballs. The kernel side is redistributable and does not
+compile as shipped. The bootloader is proprietary on every file. Graphics are
+not in there at all. Details are on the [GPL source page](/shared/gpl-source/).
+
+One patch in that drop decides the next six months of work. It moves a fuse
+check from one register offset to another.

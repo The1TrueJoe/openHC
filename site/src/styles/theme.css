@@ -228,3 +228,91 @@
   align-items: center;
   gap: 0.45rem;
 }
+
+/* --- topology diagrams ---------------------------------------------------- */
+/* Bus/device diagrams taken from a board's device tree. A rail is a bus; the
+ * spine down the left is the bus, the rows are what hangs off it. */
+
+.ohc-topo {
+  margin: 1.75rem 0;
+  padding: 0;
+  font-family: var(--sl-font-mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+.ohc-topo .rail { margin-bottom: 1.1rem; }
+.ohc-topo .rail:last-of-type { margin-bottom: 0; }
+
+.ohc-topo .rail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0.3rem 0.65rem;
+  background: var(--ohc-surface);
+  border: 1px solid var(--ohc-rule);
+  border-radius: 0.3rem 0.3rem 0 0;
+  border-bottom: 0;
+}
+.ohc-topo .rail-name {
+  font-weight: 650;
+  color: var(--sl-color-white);
+  letter-spacing: -0.01em;
+}
+.ohc-topo .rail-kind { color: var(--sl-color-gray-3); font-size: 0.72rem; }
+
+.ohc-topo ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ohc-rule);
+  border-radius: 0 0 0.3rem 0.3rem;
+}
+/* The spine: the bus every row hangs off. */
+.ohc-topo li {
+  display: grid;
+  grid-template-columns: 4.2rem 6.2rem 9.5rem minmax(0, 1fr);
+  gap: 0.2rem 0.9rem;
+  align-items: baseline;
+  margin: 0;
+  padding: 0.3rem 0.65rem 0.3rem 1.1rem;
+  position: relative;
+  border-top: 1px solid var(--ohc-rule);
+}
+.ohc-topo li:first-child { border-top: 0; }
+.ohc-topo li::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  background: var(--sl-color-accent);
+}
+.ohc-topo li.off { opacity: 0.55; }
+.ohc-topo li.off::before { background: var(--ohc-rule); }
+
+.ohc-topo .at { color: var(--sl-color-text-accent); }
+.ohc-topo .id { color: var(--sl-color-gray-3); }
+.ohc-topo .drv { color: var(--sl-color-gray-1); }
+.ohc-topo .what { color: var(--sl-color-white); }
+.ohc-topo .what em {
+  display: block;
+  font-style: normal;
+  color: var(--sl-color-gray-3);
+  font-size: 0.72rem;
+}
+
+.ohc-topo figcaption {
+  margin-top: 0.6rem;
+  font-size: 0.72rem;
+  color: var(--sl-color-gray-3);
+}
+
+@media (max-width: 46rem) {
+  .ohc-topo li {
+    grid-template-columns: 4.2rem minmax(0, 1fr);
+    row-gap: 0.1rem;
+  }
+  .ohc-topo .id { grid-column: 2; }
+  .ohc-topo .drv,
+  .ohc-topo .what { grid-column: 1 / -1; }
+}

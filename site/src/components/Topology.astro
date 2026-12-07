@@ -1,0 +1,51 @@
+---
+// A bus/device diagram, taken straight from a board's device tree. Each rail is
+// a bus; each node is a device on it, with the address the tree uses, the PCI
+// id, the driver that binds and what it is. HTML rather than SVG so it reflows
+// on a phone and inherits the theme.
+interface Node {
+  at: string;
+  id?: string;
+  drv?: string;
+  name: string;
+  note?: string;
+  off?: boolean;
+}
+interface Rail {
+  name: string;
+  kind?: string;
+  nodes: Node[];
+}
+interface Props {
+  rails: Rail[];
+  source: string;
+}
+const { rails, source } = Astro.props;
+---
+
+<figure class="ohc-topo not-content">
+  {
+    rails.map((r) => (
+      <div class="rail">
+        <div class="rail-head">
+          <span class="rail-name">{r.name}</span>
+          {r.kind && <span class="rail-kind">{r.kind}</span>}
+        </div>
+        <ul>
+          {r.nodes.map((n) => (
+            <li class={n.off ? 'off' : ''}>
+              <span class="at">{n.at}</span>
+              <span class="id">{n.id ?? ''}</span>
+              <span class="drv">{n.drv ?? ''}</span>
+              <span class="what">
+                {n.name}
+                {n.note && <em>{n.note}</em>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))
+  }
+  <figcaption>{source}</figcaption>
+</figure>
