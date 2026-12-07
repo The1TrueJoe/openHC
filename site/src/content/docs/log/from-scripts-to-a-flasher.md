@@ -1,112 +1,65 @@
 ---
-title: From scripts to a flasher
-topic: Tooling
-summary: Turning a drawer of one-off Python into something that identifies a board, refuses to guess, and installs the right image without a serial cable.
-description: How the install tooling was consolidated, and the design rules it enforces.
+title: Four machines, four installs
+topic: Install
+summary: An EA wants a bzImage in an Intel container at a raw eMMC offset. The CA-1 wants three files on a FAT partition. Writing one board's install to another does not fail cleanly.
+description: What installing openHC actually writes on each machine, and how a board is identified before anything is written.
 sidebar:
   order: 10
-  label: From scripts to a flasher
+  label: Four machines, four installs
 ---
 
-By the time four boards booted, the tooling was a drawer of single-purpose
-scripts. A BOOTP responder, a TFTP server, a serial console, a shell driver, an
-NFS server, an IO prober, a takeover installer. Each written to answer one
-question and kept because it still worked.
+The install paths on these boards are mutually destructive. There is no common
+format, no common location, and no common bootloader to tell.
 
-That's fine for the person who wrote them and useless to anyone else. Every script
-had its own idea of how to name a board, its own copy of the addressing table, and
-its own assumptions about what it was pointed at.
-
-## The rule that shaped the rewrite
-
-Never guess which board you're talking to.
-
-That isn't fussiness. The install paths are mutually destructive. The EA family
-wants a bzImage wrapped in an Intel container written to a raw eMMC offset, the
-CA-1 wants a zImage and a DTB copied onto a FAT partition, the HC-800 wants two
-files on an ext3 partition and a text edit. Writing an EA image to a CA-1 doesn't
-fail cleanly.
-
-So board identity is a first-class type, and it has to work from every side of a
-takeover: a unit running stock Control4 (identified from `/proc/c4board`), a unit
-already running openHC (from its own `board.env`), or a unit sitting at the
-bootloader shell with no operating system at all, where the only evidence is the
-banner's `Type N, Rev M`.
-
-The table of known boards carries the type and revision pairs measured against
-real units. Where a variant has never been read off hardware, its ids are
-explicitly absent, and detection reports an honest ambiguity instead of guessing.
-An ambiguity costs a question. A wrong guess flashes the wrong image at someone's
-board.
-
-## Methods as data
-
-The other structural decision was to separate *which* method applies from *how*
-the method runs. The choice logic is pure data and testable with no hardware
-attached; execution lives elsewhere because it needs I/O.
-
-Three methods, and the summary each presents to a user:
-
-| Method | What it does | Needs |
+| Board | What gets written | Where |
 |---|---|---|
-| **network** | over SSH into a running system: write the eMMC container and, on a secure-boot part, the MFH autoscript | nothing but an IP |
-| **uboot** | copy `zImage` + DTB + `boot.scr` onto the CA-1's vfat partition | nothing but an IP |
-| **serial** | drive the CEFDK shell over a console | a USB-serial adapter and the ID button |
+| EA family | bzImage wrapped in an Intel container, plus an MFH item | raw eMMC offset, then the boot SPI-NOR |
+| CA-1 | `zImage`, a DTB and `boot.scr` | the eMMC's vfat partition |
+| HC-800 | two files and a text edit | an ext3 partition and `menu.lst` |
+| IO Extender | kernel and rootfs images | NAND, through the stock U-Boot's partitions |
 
-The serial method is the fallback, not the default, and that inversion is the
-whole point of the last year of work. It exists for when there's nothing running
-to SSH into.
+An EA image written to a CA-1 does not fail cleanly. So nothing is written until
+the board has identified itself.
 
-When a method doesn't apply, the API returns the reason rather than a boolean, so
-a UI can explain why an option is greyed out instead of silently omitting it.
+## Three places a board says what it is
 
-## What made a no-serial install possible
+A unit is identifiable from every state it can be in, and the evidence is
+different in each:
 
-Two findings, from two different parts of the work, combine into it.
+- **running stock Control4:** `/proc/c4board` carries `type` and `revision`,
+  decoded from the GPIO straps
+- **running openHC:** its own `board.env`
+- **sitting at the bootloader with no operating system:** the CEFDK banner's
+  `Board : Type N, Rev M` line, which is printed before anything else happens
 
-From the [EA3 takeover](/log/the-fuse-at-the-wrong-address/): the CEFDK
-autoscript runs before the verifying boot path, so a stored script boots an
-unsigned kernel at every power-on with no button and no host.
+The type and revision pairs come from units that have actually been read. Where
+a variant has never been on a bench, its ids are absent rather than
+interpolated, and detection reports the ambiguity. An ambiguity costs a
+question. A guess writes the wrong image to someone's board.
 
-From the recon: the vendor's stock image has root SSH, a writable rootfs, and
-access to whatever the bootloader reads next.
+## The EA install never interrupts the boot
 
-So the install doesn't need to interrupt the boot at all. It writes what the
-bootloader will find next time, from inside the running vendor system, over the
-network. The two-stage flow, write kernel and initramfs, reboot into RAM, then
-write the rootfs to p1 and reboot into that — means the destructive step happens
-while running from RAM, not from the filesystem being replaced.
+Two properties combine into an install that needs no serial cable and no button.
 
-## What being a real program bought
+The stock vendor image has root over SSH, a writable rootfs, and access to every
+region the bootloader reads at the next power-on. And on the EA-3, the CEFDK
+autoscript item is consulted earlier in the boot than the verifying path is, so
+a stored script runs at every power-on with no host attached.
 
-Consolidating into one Rust workspace with a GUI, a CLI over the same engine, and
-CI producing binaries for macOS, Windows and Linux is mostly ordinary software
-work. Three things came out of it that matter to the research.
+So the install writes what the bootloader will find next time, from inside the
+running vendor system, over the network.
 
-**One board table.** The addressing, the type/revision pairs, the fuse state and
-the peripheral flags live in one place. Previously the MAC a BOOTP responder would
-answer for lived in one script and the eMMC offsets lived in another, and they
-disagreed after a board got added.
+It happens in two stages for a reason. The first stage writes the kernel and an
+initramfs and reboots into RAM. The second stage writes the rootfs to p1 and
+reboots into that. The destructive write therefore happens while the system is
+running from RAM rather than from the filesystem it is replacing.
 
-**A dry run.** `plan <board>` prints what installing would do without doing it.
-Given that several of these operations are only reversible via a button on the
-device, being able to read the plan first isn't a luxury.
+## What stays manual
 
-**A self-test that needs no hardware.** Most of the logic, which method suits
-which identity, whether a release bundle contains the files a board needs, whether
-a container header is well-formed, is decidable offline. Testing it offline means
-the hardware sessions get spent on things that genuinely require hardware, which
-on this project is a scarce resource. Several findings in this log needed someone
-in the room to listen for a relay click or look at an LED.
+The ID button. Nothing in software can press it.
 
-## What's still manual
-
-The ID button. Nothing in software can press it, so the tool prints a reminder and
-waits, with a generous timeout, because the alternative is a tool that gives up
-while you're walking to the other room.
-
-And the first boot on any board that's never booted. Every one of the four proven
-boards produced at least one failure that only appears on silicon: a cache that
-needed flushing, an interrupt domain that was never created, a file operation flag
-that only matters on `open()`, a pin muxed to a peripheral that isn't on the
-board. A first boot gets a serial console attached, every time.
+And the first boot on any board that has never booted. Every one of the proven
+boards produced at least one failure that appears only on silicon: a cache that
+needed flushing, an interrupt domain that was never created, a file operation
+flag that only matters at `open()`, a pin muxed to a peripheral the board does
+not populate. A first boot gets a serial console attached.

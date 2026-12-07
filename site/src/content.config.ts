@@ -6,7 +6,7 @@ import { z } from 'astro:content';
 export const collections = {
   docs: defineCollection({
     loader: docsLoader(),
-    // `topic` drives the build-log eyebrow, `summary` the standfirst.
+    // `topic` annotates the build-log overview list, `summary` the standfirst.
     // Deliberately no `date`: these entries are ordered by what was learned,
     // not by when it happened to be committed.
     schema: docsSchema({

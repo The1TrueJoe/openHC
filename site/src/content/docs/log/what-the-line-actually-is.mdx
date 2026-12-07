@@ -14,7 +14,7 @@ This started with one box and one goal: run my own IO firmware on a Control4 IO
 Extender and get off Control4's cloud. It grew to eleven board profiles because
 the first assumption was wrong.
 
-It was a reasonable assumption. Control4 sells a controller *line* — EA-1, EA-3,
+It was a reasonable assumption. Control4 sells a controller *line*: EA-1, EA-3,
 EA-5, HC-250, HC-800, CA-1, in matching cases, running matching-looking
 firmware, with the same root password on every unit. (`t0talc0ntr0l4!`, and no,
 that isn't the hard part.) It looks like one platform in several sizes.
@@ -72,22 +72,22 @@ Function `1,0` is an A/V bridge. Every other device sits behind it on bus 1.
         { at: '6,2', id: '8086:2e60', drv: 'ce5300-i2s', name: 'I2S audio' },
         { at: '8,0', id: '8086:2e61', drv: 'ce5300-drm', name: 'display controller', note: 'pipe A feeds the HDMI transmitter' },
         { at: '8,2', id: '8086:2e63', drv: 'ce5300-hdmi', name: 'HDMI transmitter', note: 'DRM bridge, own DDC master and audio DMA' },
-        { at: 'b,0', id: '8086:2e66', drv: '—', name: 'UART1 PCI face', note: 'disabled on purpose: binding it kills legacy 0x2f8', off: true },
+        { at: 'b,0', id: '8086:2e66', drv: '', name: 'UART1 PCI face', note: 'disabled on purpose: binding it kills legacy 0x2f8', off: true },
         { at: 'b,1', id: '8086:2e67', drv: 'gpio-intelce', name: 'GPIO', note: '4 banks x 32, base 0, no interrupts' },
         { at: 'b,2', id: '8086:2e68', drv: 'i2c-pxa-pci', name: 'i2c0 – i2c3', note: 'one adapter per BAR' },
         { at: 'b,4', id: '8086:2e6a', drv: 'spi-pxa2xx-pci', name: 'SSP', note: 'the BCM53125 sits here on EA-3 and EA-5' },
         { at: 'b,6', id: '8086:089f', drv: 'pwm-ce5300', name: 'PWM', note: 'channel 2 is the fan' },
         { at: 'c,0', id: '8086:2e6e', drv: 'e1000', name: 'gigabit MAC' },
         { at: 'd,1', id: '192e:0101', drv: 'ehci-pci', name: 'rear USB' },
-        { at: '17,0', id: '8086:08a0', drv: 'spi-ea-ce5xx', name: 'boot-flash controller', note: '16 MB S25FL127S — CEFDK lives here' },
+        { at: '17,0', id: '8086:08a0', drv: 'spi-ea-ce5xx', name: 'boot-flash controller', note: '16 MB S25FL127S, CEFDK lives here' },
       ],
     },
     {
       name: 'isa',
       kind: 'legacy I/O, timer-polled, no interrupts',
       nodes: [
-        { at: '0x3f8', drv: '8250', name: 'uart0 — console' },
-        { at: '0x2f8', drv: '8250', name: 'uart1 — IO microcontroller', note: '460800, not 115200' },
+        { at: '0x3f8', drv: '8250', name: 'uart0 console' },
+        { at: '0x2f8', drv: '8250', name: 'uart1 IO microcontroller', note: '460800 baud' },
         { at: '0x2e8', drv: '8250', name: 'uart3' },
       ],
     },

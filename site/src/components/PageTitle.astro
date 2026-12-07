@@ -1,12 +1,9 @@
 ---
-// Wraps Starlight's page title so build-log entries get a topic eyebrow and a
-// standfirst. Each entry stands on its own; the eyebrow says which thread of
-// the project it belongs to, not where it sits in a sequence.
+// Wraps Starlight's page title so every page gets a standfirst under it.
 // Everything else renders exactly as the default component does.
 import Default from '@astrojs/starlight/components/PageTitle.astro';
 
 const { entry } = Astro.locals.starlightRoute;
-const topic = (entry.data as { topic?: string }).topic;
 const summary = (entry.data as { summary?: string }).summary;
 
 // The landing page draws its own heading; Starlight's would sit above it.
@@ -21,7 +18,6 @@ const standfirst = summary ?? (splash ? undefined : entry.data.description);
 {
   !splash && (
     <>
-      {topic && <p class="ohc-eyebrow">{topic}</p>}
       <Default>
         <slot />
       </Default>
@@ -33,14 +29,6 @@ const standfirst = summary ?? (splash ? undefined : entry.data.description);
 }
 
 <style>
-  .ohc-eyebrow {
-    margin: 0 0 0.35rem;
-    font-size: var(--sl-text-xs);
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: var(--sl-color-text-accent);
-  }
   .ohc-standfirst {
     margin-top: 0.75rem;
     font-size: var(--sl-text-lg);

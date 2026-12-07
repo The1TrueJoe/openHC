@@ -1,24 +1,19 @@
 ---
 title: Resurrecting a dead SoC
 topic: Kernel
-summary: Mainline deleted the DM355. Four files came back out of git history, and then eight relays refused to click for a reason no amount of GPIO debugging would have found.
-description: Porting Linux 7.1.8 to the TI DaVinci DM355, and the pinmux discovery that made the IO work.
+summary: Mainline deleted the DM355 in v6.2. Four files bring it back, and the IO it was built for sits on balls that power up muxed to a camera port the board never populated.
+description: Linux 7.1.8 on the TI DaVinci DM355, and the pinmux that decides whether its relays exist.
 sidebar:
   order: 8
   label: Resurrecting a dead SoC
 ---
 
-The IO Extender V1 is the board this project started for. It's also the only one
-whose SoC no longer exists in Linux: mainline dropped TI DaVinci DM355 support
-around v6.2.
+The IO Extender V1 is the board this project started for. It is also the only
+one whose SoC no longer exists in Linux. Mainline dropped TI DaVinci DM355
+support around v6.2.
 
-The obvious reading of that's "port a 2009 kernel forward" or "stay on 2.6.28
-forever". Both are wrong, and the gap analysis is why.
-
-## What was actually removed
-
-A file-by-file check against mainline found that only the SoC glue was deleted.
-Five files, four of which we need:
+What got removed was only the SoC glue. Five files, four of which this board
+needs:
 
 | File | Role |
 |---|---|
@@ -27,142 +22,102 @@ Five files, four of which we need:
 | `drivers/clk/davinci/pll-dm355.c` | PLL clock data |
 | `drivers/irqchip/irq-davinci-aintc.c` | the AINTC interrupt controller |
 
-Every peripheral driver the board needs is still in 7.1 — `gpio-davinci`,
-`ti-aemif`, `davinci_nand`, `dm9000`, `8250`, `edma`, `i2c-davinci`,
-`davinci_wdt`, because the da850 platform keeps the whole DaVinci subsystem alive
-and maintained. The frameworks the deleted files slot into are still there too.
+Every peripheral driver the board needs is still in 7.1. `gpio-davinci`,
+`ti-aemif`, `davinci_nand`, `dm9000`, `8250`, `edma`, `i2c-davinci` and
+`davinci_wdt` are all maintained, because the da850 platform keeps the whole
+DaVinci subsystem alive. The frameworks the deleted files slot into are intact.
 
-So this is adaptation into living code, not from-scratch bring-up. That reframing
-is what turned an open-ended job into a scoped one.
+## Mainline's mach-davinci is device-tree only
 
-## Device tree, not a board file
+The board-file infrastructure `dm355.c` relied on went out with it: common
+init, mux, board-file clock and IRQ wiring. Every peripheral driver the board
+needs already carries a DT binding, because da850 proves it.
 
-The tempting shortcut was a legacy board file. The stock U-Boot 1.2.0 passes ATAGS
-natively and can't hand over a DTB, and I already had the vendor's
-`board-hammer.c` as a spec.
+Stock U-Boot 1.2.0 passes ATAGS and cannot hand over a DTB.
+`CONFIG_ARM_APPENDED_DTB` with `CONFIG_ARM_ATAG_DTB_COMPAT` appends the DTB to
+the zImage and folds the ATAG cmdline and memory tag in. Wrapped as a legacy
+uImage, the stock bootloader needs no changes.
 
-It was the wrong call, and the reason is structural. Mainline's `mach-davinci` is
-DT-only now. The board-file infrastructure `dm355.c` relied on, common init, mux,
-board-file clock and IRQ wiring, was removed along with everything else, so a
-board file fights the tree at every step. Meanwhile every peripheral driver
-already has a DT binding, because da850 proves it.
+## The timer clock is behind the power controller
 
-The bootloader problem solves separately. `CONFIG_ARM_APPENDED_DTB` plus
-`CONFIG_ARM_ATAG_DTB_COMPAT` appends the DTB to the zImage and folds the ATAG
-cmdline and memory tag in. Wrap that as a legacy uImage and the stock U-Boot needs
-no changes at all.
+Two properties of this SoC pull against each other.
 
-## The collision that decided the design
+The DM355's timer clock sits behind the PSC, which is a late platform driver
+rather than something available at `time_init`. da850 never meets this: its
+timer clock is `pll0_auxclk`, and pll0 is declared early.
 
-Two facts about this SoC contradict each other, and resolving it was the
-boot-critical decision.
+A board-file timer takes fixed IRQ numbers. A DT AINTC allocates a dynamic IRQ
+base, so a hardcoded timer IRQ of 32 does not match the domain.
 
-The DM355's timer clock is behind the PSC, which is a *late* platform driver, not
-up at `time_init`. (da850 dodges this entirely: its timer clock is `pll0_auxclk`,
-and pll0 is declared early.)
+Giving the DM355's PLL1 an early declaration, the way da850 does for pll0,
+exposes `pll1_auxclk` before the PSC is up. The DT timer node points its
+`clocks` there. Timer and every IRQ then resolve through DT and AINTC together.
 
-But a board-file timer takes fixed IRQ numbers, while a DT AINTC allocates a
-dynamic IRQ base, so a hardcoded timer IRQ of 32 won't match the domain. Mixing a
-board-file timer with a DT irqchip is just inconsistent.
+The console UART sidesteps it with a fixed `clock-frequency`. That number comes
+off the live 2.6.28 box, where `/proc/davinci_clocks` reports `UART0 24000000`.
 
-The path I took is fully-DT and consistent: give the DM355's PLL1 an early
-declaration the way da850 does for pll0, exposing `pll1_auxclk` early, and point
-the DT timer node's `clocks` at it. Timer and every IRQ then resolve through DT
-and AINTC together.
-
-The console UART sidesteps the problem with a fixed `clock-frequency`, and that
-number isn't a guess. I read it off the live 2.6.28 box, where
-`/proc/davinci_clocks` reports `UART0 24000000`.
-
-## The bug the cross-build found that patching couldn't
-
-The resurrection landed as four patches, verified in a persistent Docker container
-that cross-compiles in seconds rather than through a full Buildroot image build.
-That loop paid for itself immediately.
-
-The clock patch applied cleanly and looked correct. It wasn't. The DT match and
-id-table entries reference `of_dm355_*` functions whose definitions only build
-under `CONFIG_ARCH_DAVINCI_DM355`, which a later patch adds. Left unguarded
-they're undefined symbols in `psc.o` and `pll.o`, and they break even a da850
-vmlinux link, on a configuration that has nothing to do with this board.
-
-`patch -p1` can't see that. A compile can. Every kernel patch in this tree now
-gets cross-built and symbol-checked with the SoC option both on and off before I
-believe it.
-
-The AINTC needed one genuine change rather than a straight restore. The v6.1
-driver was board-file only, creating its interrupt domain with a NULL of_node, so
-DT nodes couldn't name it as `interrupt-parent` at all. The DT path creates an
+The AINTC needed one real change rather than a restore. The v6.1 driver was
+board-file only and created its interrupt domain with a NULL of_node, so DT
+nodes could not name it as `interrupt-parent`. The DT path creates an
 of_node-backed domain instead, modelled on the surviving cp-intc driver.
 
-All four patches apply clean, a `multi_v5` build with `ARCH_DAVINCI_DM355` links a
-zImage with zero undefined references, and the board DTB compiles.
+## GPIO has to be banked, or the Ethernet never probes
 
-## And then it booted
+With `ti,davinci-gpio-unbanked = <0>` and seven bank IRQs wired to AINTC,
+everything resolves. In unbanked mode the driver registers no IRQ domain at
+all. `dm9000` names the GPIO controller as its interrupt parent, so it cannot
+resolve its interrupt and fails with `-517`, "IRQ index 0 not found". The error
+names an IRQ. The cause is a domain that was never created.
 
-Linux 7.1.8 reached userspace and printed `openhc-ioxv1 login:` on real DM355
-silicon. Then Ethernet and SSH came up, and two more findings came with them.
+libgpiod 1.6.4 wants the v1 character-device ABI, `CONFIG_GPIO_CDEV_V1`, which
+defaults off in 7.1.8. Without it `gpioset`, `gpioget` and `gpioinfo` all
+return `EINVAL`.
 
-**GPIO has to be banked in the device tree.** With
-`ti,davinci-gpio-unbanked = <0>` and seven bank IRQs wired to AINTC, everything
-works. In unbanked mode the driver registers no IRQ domain at all, so `dm9000`,
-which names the GPIO controller as its interrupt parent, can't resolve its
-interrupt and fails with `-517`, "IRQ index 0 not found". The error names an IRQ;
-the cause is a domain that was never created.
+## The relays are wired to a camera port
 
-**libgpiod 1.6.4 needs the v1 character-device ABI**, `CONFIG_GPIO_CDEV_V1`, which
-defaults off in 7.1.8. Without it `gpioset`, `gpioget` and `gpioinfo` all return
-`EINVAL`. Tools that look broken against a kernel that's fine.
+`gpiochip0` exposes 104 lines. Driving the relay lines changes the register
+bits and produces no click, because on this board those balls are not connected
+to the GPIO block.
 
-## Eight relays that did nothing
+The relays (GIO88 to GIO95), two contacts and the front data and link LEDs
+share DM355 balls with the camera and video ports. The IO Extender populates
+neither. U-Boot leaves those balls muxed to video-in and video-out, so a GPIO
+write lands on a peripheral that has nothing attached to it.
 
-This is the part worth writing down. With the kernel up and `gpiochip0` exposing
-104 lines, driving the relay lines produced exactly nothing. No click. The front
-data and link LEDs were equally dead.
-
-Everything about the GPIO layer checked out. The lines existed, the writes
-succeeded, the register bits changed.
-
-The relays (GIO88–95), two contacts and the front LEDs share DM355 balls with the
-camera and video ports, peripherals this product doesn't use and doesn't populate.
-U-Boot leaves those balls muxed to video-in and video-out. On GPIO they therefore
-do nothing at all, silently, because the pin isn't connected to the GPIO block in
-the first place.
-
-The fix is two register writes, per the DM355 TRM:
+Two register writes, per the DM355 TRM, move them:
 
 | Register | Address | Write | Effect |
 |---|---|---|---|
-| PINMUX0 | `0x01c40000` | `0x00007955` | GIO86–95 → GPIO (relays 88–95, contacts 86/87) |
-| PINMUX1 | `0x01c40004` | `0x0014416A` | GIO75/76 → GPIO (data/link LEDs) |
+| PINMUX0 | `0x01c40000` | `0x00007955` | GIO86 to GIO95 to GPIO (relays 88 to 95, contacts 86/87) |
+| PINMUX1 | `0x01c40004` | `0x0014416A` | GIO75/76 to GPIO (data/link LEDs) |
 
-The PINMUX1 write has to keep bits `[5:0]`, which are PWM0/1/2, the status and
-power LEDs, already muxed and driven by U-Boot. Clobbering them trades two working
-LEDs for two others.
+The PINMUX1 write has to preserve bits `[5:0]`. Those are PWM0/1/2, the status
+and power LEDs, already muxed and driven by U-Boot. Clobbering them trades two
+working LEDs for two others.
 
-All eight relays click, and the data and link LEDs light.
+With the mux corrected, all eight relays click and the data and link LEDs
+light.
 
-There's a nasty companion fact here. DM355 GPIO `IN_DATA` doesn't read back output
-pins. A line being driven high reads as 0 on the input register. So there's no
-software verification of an output at all: confirming a relay needs ears, and
-confirming an LED needs eyes. Every "is it working" question on this board is
-answered by a human in the room.
+One property of this GPIO block makes that harder to confirm than it sounds.
+DM355 `IN_DATA` does not read back output pins. A line driven high reads as 0
+on the input register. There is no software verification of an output on this
+SoC: a relay is confirmed by ear and an LED by eye.
 
-## What's still blocked
+## The FPGA holds the ports the product is named for
 
-The four RS-232 ports and eight IR outputs live behind a Xilinx FPGA on the memory
-bus at `0x04000200`, unprogrammed on a netbooted kernel. The serial ports are
-stock 16550As at `+0x40/50/60/70` and would work immediately once the FPGA is
-loaded.
+The four RS-232 ports and eight IR outputs live behind a Xilinx FPGA on the
+memory bus at `0x04000200`, unprogrammed on a netbooted kernel. The serial
+ports are stock 16550As at `+0x40/50/60/70` and work the moment it is loaded.
 
-Loading it's a Xilinx slave-serial bit-bang over seven GPIOs, a standard portable
-protocol that can live entirely in userspace with libgpiod. The image is on the
-stock NAND. After that, the only genuinely bespoke driver the board needs is
-IR-out, which is two small register windows.
+Loading it is a Xilinx slave-serial bit-bang over seven GPIOs, a portable
+protocol that runs entirely in userspace with libgpiod. The image is on the
+unit's own NAND.
 
-The one real gap in Control4's GPL disclosure is here. The drop includes the board
-files, the headers and the U-Boot FPGA loader, but leaves out the `c4fpga.c`,
-`c4gpio.c` and `c4irout.c` driver bodies. Partial compliance. Not a blocker, since
-the digital IO needs no driver and the FPGA loader protocol and register windows
-are both documented in the board file that *was* published, but worth recording
-plainly.
+## Where the GPL drop stops
+
+Control4's disclosure includes the board files, the headers and the U-Boot FPGA
+loader. It leaves out the `c4fpga.c`, `c4gpio.c` and `c4irout.c` driver bodies.
+
+That is partial compliance. It is not a blocker, because the digital IO needs
+no driver and both the loader protocol and the register windows are documented
+in the board file that was published. It is worth recording plainly.

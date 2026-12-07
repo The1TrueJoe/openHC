@@ -1,7 +1,7 @@
 ---
 title: The impossible GPU
 topic: Graphics
-summary: Nobody had ever written a free driver for PowerVR Series5. We wrote one — kernel driver, microkernel and GL compiler, no vendor binary anywhere.
+summary: "Nobody had ever written a free driver for PowerVR Series5. We wrote one: kernel driver, microkernel and GL compiler, no vendor binary anywhere."
 description: "From a shimmed vendor blob to an open SGX545 stack: the kernel driver, the open microkernel, and a Mesa gallium driver with a NIR to USSE compiler."
 sidebar:
   order: 9
@@ -72,14 +72,14 @@ The fast route was obvious. Port Intel's GPL kernel driver to a modern kernel,
 run Cedarview's i386 userspace blobs under IA32 compat, and let Imagination's
 shader compiler do the hard part.
 
-The expected wall was firmware. PowerVR parts run an EDM — Event Driven
-Microkernel — on the GPU itself, and a driver that has to contain, sign or
+The expected wall was firmware. PowerVR parts run an EDM, the Event Driven
+Microkernel, on the GPU itself, and a driver that has to contain, sign or
 synthesize firmware is a much harder problem.
 
 Measured on our own `libsrv_init.so`: the microkernel lives in userspace and it
 is not signed. A 9.8 KB `.text` with one exported symbol. A 54 KB `.rodata` that
-opens with the microkernel's config-key table — `MaxEDMTasks`,
-`DisableClockGating`, `USETmpRegCount`, `YUVCoef00` — and ends in 8-byte-aligned
+opens with the microkernel's config-key table (`MaxEDMTasks`,
+`DisableClockGating`, `USETmpRegCount`, `YUVCoef00`) and ends in 8-byte-aligned
 USSE machine words. Cedarview's equivalent is the same size class, and 34% of its
 32-byte windows appear verbatim in ours. Same microkernel, two builds.
 
@@ -89,7 +89,7 @@ gate that would have killed this was not a gate.
 The DDK's actual DRM usage turned out to be 479 lines: DRM as a named device node
 plus five vendor ioctls. That got rewritten against mainline DRM. 43 files plus
 one shim, rather than Cedarview's vendored 558-file Linux 3.2 DRM subtree. The
-3.2 to 7.1 API surface was small and enumerable — removed macros, signature churn
+3.2 to 7.1 API surface was small and enumerable: removed macros, signature churn
 in `get_user_pages` and `access_ok`, renames, and four structural items: procfs,
 timers, five-level page tables, and the page-table walk.
 
@@ -128,7 +128,7 @@ loads, binds and registers `card0` perfectly well without it. Only `open()`
 fails.
 
 Bug 2 is the one to remember when reusing vendor blobs. `libsrv_um` calls
-`drmOpen(NULL, "pci:0000:00:02.0")` — Cedarview's address. Because the *name*
+`drmOpen(NULL, "pci:0000:00:02.0")`, Cedarview's address. Because the *name*
 argument is NULL, libdrm has no fallback to reach. The open fails, no ioctl is
 issued, dmesg is empty. Without the shim every GLES program dies at
 startup with an empty log. The shim went in through `/etc/ld.so.preload`, because a browser engine
@@ -143,7 +143,7 @@ selects the shared interface struct layout.
 It worked. It also could not go anywhere.
 
 The userspace was 32-bit i386 under IA32 compat, so the whole box stayed 32-bit
-to keep it. The GL was ES 2.0 and nothing more — no desktop GL, no Xorg, no
+to keep it. The GL was ES 2.0 and nothing more. No desktop GL, no Xorg, no
 glamor. Every frame went through the DDK's framebuffer WSEGL, which blitted the
 entire surface on every swap. The benchmark is a diagnosis. At 720x480:
 
@@ -179,8 +179,8 @@ The stack is now three programs, all ours:
 ```
 
 The kernel driver was written from scratch. It is render-only, at
-`/dev/dri/renderD128`. The display is a separate device — `ce5300-drm` on the
-CE5300, `gma500` on Cedarview — and Mesa's kmsro pairs them. A frame is allocated
+`/dev/dri/renderD128`. The display is a separate device, `ce5300-drm` on the
+CE5300 and `gma500` on Cedarview, and Mesa's kmsro pairs them. A frame is allocated
 as a display dumb buffer and imported into the SGX through PRIME. Nothing is
 copied.
 
@@ -199,17 +199,17 @@ without one.
 It got derived. `docs/ISA.md` is now a full description of the SGX545's 64-bit
 USSE instruction word, built four ways:
 
-- **oracle** — encode through the vendor's shader assembler as a black box and
+- **oracle**: encode through the vendor's shader assembler as a black box and
   decode the words. The sweeps encode every field value of every form, about
   20,000 outputs, and require each word to decode with no unexplained bit and to
   re-encode from its own text.
-- **corpus** — compile one-feature GLSL shaders with the DDK and diff what
+- **corpus**: compile one-feature GLSL shaders with the DDK and diff what
   toggling the feature changes. 5045 instructions logged from real compiles on a
   CE5300 board.
-- **hardware** — hand-assemble a fragment program that moves its result to `o0`.
+- **hardware**: hand-assemble a fragment program that moves its result to `o0`.
   The PBE stores `o0` unchanged. One pixel of the back buffer is now a 32-bit
   register you can read.
-- **capture** — parse the vendor driver's finalized programs and state out of GPU
+- **capture**: parse the vendor driver's finalized programs and state out of GPU
   memory.
 
 Every fact on the page carries the tag that establishes it. A fact established
@@ -251,7 +251,7 @@ dEQP-GLES2   16,587 pass, 129 fail, 0 hangs, 0 resets
 
 No test is worse on our kernel driver and our microkernel than on Intel's.
 
-Xorg runs — modesetting with glamor — and so does Xfce, Firefox, glxgears and
+Xorg runs, modesetting with glamor, and so does Xfce, Firefox, glxgears and
 glmark2. A GPU hang in one program is recovered without taking the desktop down.
 Minecraft 1.7.10 runs in its world for fifteen minutes with no recovery. On
 Cedarview hardware, where testers have it, the microkernel starts and draws
@@ -269,8 +269,8 @@ keeps real workloads clear of it.
 
 1.25 MB of the boot window, taking an image from 64.6% to 80.1% of CEFDK's copy
 ceiling. Almost none of that is the driver. The build compiles 41 objects for the
-driver and 417 for DRM core — atomic modeset, DP/MST, HDCP, DSC, EDID, bridge and
-panel helpers — none of which the driver calls.
+driver and 417 for DRM core: atomic modeset, DP/MST, HDCP, DSC, EDID, bridge and
+panel helpers, none of which the driver calls.
 
 It is not trimmable from a defconfig. `CONFIG_DRM=y` defaults `DRM_BRIDGE` and
 `DRM_PANEL` on, and those select helper libraries with no prompt. A fragment
@@ -292,7 +292,7 @@ at 1 GB and reading them back, checking for aliasing into low memory, and findin
 much of the range still holding CEFDK's own boot-time address-walking pattern.
 
 A `memmap=` argument reclaims it. It is written out, commented, and deliberately
-not enabled. If any of that range is live after all the kernel does not warn — it
+not enabled. If any of that range is live after all, the kernel does not warn. It
 corrupts and panics, and this board's only recovery is the factory-restore button
 and the bootloader shell. It should be switched on with a serial console
 attached, and widened in stages.
