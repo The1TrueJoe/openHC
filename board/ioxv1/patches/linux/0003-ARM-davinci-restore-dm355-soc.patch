@@ -14,7 +14,7 @@ no board-file device/clk/irq/timer setup here. Add ARCH_DAVINCI_DM355 (selects
 DAVINCI_AINTC and, via the clk Makefile, the DM355 psc/pll drivers), the
 DM355_DT machine (ti,dm355 compatible), and DAVINCI_CPU_ID_DM355.
 
-Cross-compiled against Linux 7.1.8 with arm-linux-gnueabi-gcc. See
+Cross-compiled against Linux 7.3.3 with arm-linux-gnueabi-gcc. See
 https://the1truejoe.github.io/openHC/iox/kernel-port/.
 ---
  arch/arm/mach-davinci/Kconfig    |  7 ++++

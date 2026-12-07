@@ -8,7 +8,7 @@ status and rationale: `https://the1truejoe.github.io/openHC/iox/kernel-port/`.
 
 - `0001-ARM-davinci-restore-dm355-clocks.patch`   **[cross-compile + link verified]**
       drivers/clk/davinci/psc-dm355.c, pll-dm355.c + DT init + guarded match
-      tables. Framework API is byte-identical v6.1→v7.1; DT paths modeled on
+      tables. Framework API is byte-identical v6.1→v7.3; DT paths modeled on
       the surviving da850 drivers.
 - `0002-irqchip-restore-davinci-aintc.patch`      **[cross-compile verified]**
       drivers/irqchip/irq-davinci-aintc.c + header. DM355 uses the AINTC (not
@@ -22,7 +22,7 @@ status and rationale: `https://the1truejoe.github.io/openHC/iox/kernel-port/`.
       reference, ns16550a console (24 MHz, confirmed from the live 2.6.28 unit).
 
 All four apply clean in sequence and link a 7.2 MB zImage on multi_v5 +
-ARCH_DAVINCI_DM355 with zero undefined references (arm-linux-gnueabi, 7.1.8).
+ARCH_DAVINCI_DM355 with zero undefined references (arm-linux-gnueabi, 7.3.3).
 
 Reference sources: v6.1 (removed files) + the living da850, fetched per the
 commands in `https://the1truejoe.github.io/openHC/iox/kernel-port/`. The reconstructed Control4

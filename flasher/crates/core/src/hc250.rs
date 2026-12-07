@@ -114,7 +114,7 @@ mod tests {
     fn kexec_from_any_control4_2_6_32_kernel() {
         assert!(kexec_supported("2.6.32-51.48\n").is_ok(), "2.10.6");
         assert!(kexec_supported("2.6.32-47.41").is_ok(), "2.5.3, the factory-restore image");
-        assert!(kexec_supported("7.1.8").is_err(), "not stock");
+        assert!(kexec_supported("7.3.3").is_err(), "not stock");
     }
 
     #[test]

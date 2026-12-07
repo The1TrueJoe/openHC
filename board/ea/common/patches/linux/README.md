@@ -256,7 +256,7 @@ but only if that config stays set, so the two are coupled.
 
 Confirmed: `intelce-gpio 0000:01:0b.1: CE5300 GPIO: 128 lines on BAR0`.
 
-Note the 7.1.8 API detail: `gpio_chip.set` returns `int`, not `void`.
+Note the 7.3.3 API detail: `gpio_chip.set` returns `int`, not `void`.
 
 ### `pwm/pwm-ce5300.c`
 
