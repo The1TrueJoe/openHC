@@ -180,10 +180,13 @@ STP.
 If DSA doesn't attach, the network init script falls back to DHCP on the master
 interface and the primary jack works as before.
 
-The feature is switched off by default, partly to keep an image under the
-[copy window](/ea/boot-chain/#the-copy-window). It isn't needed to reach
-the network: the always-applied e1000 fixed link gives `eth0` on the primary jack
-on its own.
+The feature is opt-in, enabled with `ohc.switch=1` on the kernel command line,
+and deliberately so. A half-attached switch does not fail politely: once `b53`
+binds, the SoC MAC becomes the switch's CPU port and expects tagged frames, so
+if the ports then fail to come up the box drops off the network, which also
+takes out the netboot RAM installer you would use to repair a bad rootfs. It
+isn't needed to reach the network either, because the always-applied e1000 fixed
+link gives `eth0` on the primary jack on its own.
 
 ## The CE5300 SSP is Quark's SSP (patch 0009)
 

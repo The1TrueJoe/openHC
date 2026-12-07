@@ -39,9 +39,11 @@ filesystem. It reads it from a raw offset near the start of the eMMC, wrapped
 in a 0x580-byte Intel container.
 
 Two consequences shape everything on these boards. The kernel must be wrapped
-before it can be loaded, and it must **fit in about 7 MB**, because `bootlinux`
-copies it to `0x100000` and its own loader lives at roughly `0x813000`. A kernel
-big enough to reach that overwrites the code doing the copying.
+before it can be loaded, and the kernel CEFDK starts must **fit in about 7 MB**,
+because `bootlinux` copies it to `0x100000` and its own loader lives at roughly
+`0x813000`. A kernel big enough to reach that overwrites the code doing the
+copying. So CEFDK starts a lean bootstrap kernel, which kexecs the real one from
+p1 where no such limit applies.
 
 The 1.8 GB of RAM this board *appears* to have is also mostly not available:
 CEFDK's e820 map hands Linux the first 200 MB and reserves the rest for the

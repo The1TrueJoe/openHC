@@ -111,9 +111,9 @@ netboot).
 
 ## The size budget
 
-CEFDK's `bootlinux` copies the kernel into a fixed window of **7,417,856
-bytes**; a bigger kernel overwrites the loader mid-copy and the box fails to
-boot ([the copy window](/ea/boot-chain/#the-copy-window) has the mechanism and
+CEFDK's `bootlinux` copies the kernel it starts into a fixed window of
+**7,417,856 bytes**; a bigger kernel overwrites the loader mid-copy and the box
+fails to boot ([the copy window](/ea/boot-chain/#the-copy-window) has the mechanism and
 the measurements). Recovery then costs the factory-restore button. The stock
 i386 defconfig comes out at about 8.3 MB, hence `KERNEL_XZ`,
 `CC_OPTIMIZE_FOR_SIZE` and the trims.

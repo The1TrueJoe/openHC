@@ -96,10 +96,11 @@ variants are composed, not copied: each lists its peripherals in
 shares. The HC-800 deliberately has none and never will; it is a PC and nothing
 about it generalises.
 
-**The copy window**: the ~7.0 MB ceiling on an EA kernel image. `bootlinux`
-copies the protected-mode kernel to `0x100000`, and its own loader code lives at
-about `0x813000`; a kernel large enough to reach that overwrites the loader
-mid-copy. Every size decision on the EA boards is against this number.
+**The copy window**: the ~7.0 MB ceiling on the kernel CEFDK can start on an EA
+board. `bootlinux` copies the protected-mode kernel to `0x100000`, and its own
+loader code lives at about `0x813000`; a kernel large enough to reach that
+overwrites the loader mid-copy. It bounds the bootstrap kernel only, since the
+real kernel is kexec'd from p1, past the window.
 
 **Clean room**: the rule that stock firmware is read to learn *interfaces*,
 the boot flow, a wire protocol, which UART is which, and that no Control4 or

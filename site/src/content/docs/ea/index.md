@@ -116,7 +116,7 @@ the gap is silent rather than loud:
 ## Subsystem pages
 
 - [Boot chain](/ea/boot-chain/): SPI-NOR to CEFDK to a kernel in a raw
-  eMMC container, and the 7 MB copy window.
+  eMMC container, the 7 MB copy window, and the kexec handoff past it.
 - [Bootloader access](/ea/bootloader-access/): the `C4_COOKIE` protocol
   and the unlocked shell. The core how-to.
 - [Secure boot](/ea/secure-boot/): the fuse, and the autoscript takeover.

@@ -69,7 +69,7 @@ replaced it: 3D is native 64-bit now, see [graphics](/ea/graphics/).
 |---|---|
 | `BR2_LINUX_KERNEL_NEEDS_HOST_LIBELF` | x86_64 builds objtool, which includes `<gelf.h>`. Without host libelf the kernel build fails with `tools/objtool/include/objtool/elf.h:10:10: fatal error: gelf.h`, which names a host header, not a missing setting |
 | `BR2_OHC_EA_KERNEL_DRIVERS` | Mirrors `board/ea/common/kernel/{drivers,sound}` into the kernel tree through `OHC_KERNEL_MIRROR_HOOK`. Opt-in, and `common_defconfig` is the only file that sets it. If an EA kernel is missing `gpio-intelce`, `pwm-ce5300` or the ADAU1451 ASoC stack, check this first |
-| `BR2_LINUX_KERNEL_BZIMAGE` | The bzImage has to fit CEFDK `bootlinux`'s ~7 MB copy window, which is what the trim in `linux/common.fragment` is for. See [the copy window](/ea/boot-chain/#the-copy-window) |
+| `BR2_LINUX_KERNEL_BZIMAGE` | The bootstrap bzImage has to fit CEFDK `bootlinux`'s ~7 MB copy window, which is what the trim in `linux/common.fragment` is for. The real kernel is kexec'd from p1 and has no such limit. See [the copy window](/ea/boot-chain/#the-copy-window) |
 
 ### Root filesystem as an external initrd
 
