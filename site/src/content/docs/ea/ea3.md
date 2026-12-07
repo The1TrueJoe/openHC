@@ -151,7 +151,9 @@ extraction is reading real platform data rather than coincidence.
 
 ```
 Zigbee   CP2104 USB->UART (10c4:ea60) -> EM357-class NCP
-Z-Wave   ZM5304 module, zwaved, region firmware in /control4/firmware/zwave/
+Z-Wave   NONE. zwaved and /control4/firmware/zwave/ are on the rootfs, but
+         they are shared across the line. No module is fitted; the zwave
+         feature drives a USB stick on the rear port.
 Wi-Fi    NONE. No ath9k, no /sys/class/ieee80211, no wlan interface.
          The wlan_disable GPIO exists but is shared board support, not a radio.
 ```

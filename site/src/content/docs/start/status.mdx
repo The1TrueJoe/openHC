@@ -13,11 +13,13 @@ the difference between "builds" and "booted on real silicon" is the only
 distinction that matters when you are about to write something to a device.
 
 :::note[They all build, and that is newer than it sounds]
-Until 2026-09-10 only the hc800 actually produced an image. The other seven each
-failed for a different reason — a board-name mismatch, a missing linker entry, a
-64-bit atomic ARMv5 does not have, three absent `board.env` files, a `set -e`
-misfire, a kernel driver mirrored onto two boards that have no such hardware, and
-a 64-bit divide that needs a libgcc helper the kernel never links. Every one of
+Until 2026-09-10 only the hc800 actually produced an image. There were eight
+profiles in the tree then, and the other seven each failed on their own reason —
+a board-name mismatch, a missing linker entry, a 64-bit atomic ARMv5 does not
+have, three absent `board.env` files, a `set -e` misfire, a kernel driver
+mirrored onto two boards that have no such hardware, and a 64-bit divide that
+needs a libgcc helper the kernel never links. The ea5 pair and the hc250 were added
+after that date. Every one of
 them was invisible while CI only ever built one board. The row below says
 "Builds" because a run now says so, not because nothing has objected.
 :::

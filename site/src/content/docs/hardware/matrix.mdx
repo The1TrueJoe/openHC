@@ -40,7 +40,7 @@ and Control4 spec doc DOC-00031-C.
 | Ethernet | 1x e1000 | **e1000 + BCM53125 (2 ports)** | e1000 + BCM53125 (5 ports) | 1x RTL8168 (r8169) | 1x LAN9220 (smsc911x) | 1x FEC (RMII) |
 | Zigbee SoC | EM357 ? | EM357 ? | EM357 ? | EM357 ? | EM357 | EM35x ? |
 | Zigbee attach | USB-CP2104 | USB-CP2104 | USB ? | on-SoC UART (ttyS4) | on-SoC UART (ttyS1) | on-SoC UART (ttymxc4) |
-| Z-Wave | ? | ZM5304 | ? | **none on-board** | none seen | ZM5304 (ttymxc3) |
+| Z-Wave | none fitted | none fitted | none fitted ? | **none on-board** | none seen | **socket for a ZM5304** (ttymxc3), fitted on the unit measured |
 | Wi-Fi | ath9k | **none** | ath9k (V1 only) | USB RTL8192SU (r8712u) | BCM4319 SDIO (brcmfmac), station only | RTL8723BS (SDIO) |
 | Audio DSP | ADAU1451 | ADAU1451 | **2× ADAU1451 + Spartan-6 FPGA** | none | none | none |
 | Analog codec | ? | AK4621EF | AK4490 ×2, AK5388 | ALC888-VD (HDA) | TPS65950 | none |
@@ -62,6 +62,18 @@ Both numbers come from the decoded Tiva profile table.
 The EA family's combo RS-232 ports hang off the Tiva and are driven with
 `UART_SET_CONTROL` / `UART_SEND` / `UART_RECEIVE` — there's **no host
 `/dev/ttyS*`** for them, unlike the HC-800's two 8250 ports.
+
+### No controller ships with Z-Wave
+
+The CA-1 has a socket for a Sigma Designs ZM5304 on UART4, with a presence-sense
+GPIO (`/dev/gpio/zwave_module`) to tell the software whether one is in it. The
+unit measured here reads `1`. Every other board takes a USB stick, which openHC
+drives with the same `zwave-bridge` on `/dev/zwave`.
+
+`zwaved` and `/control4/firmware/zwave/` are present in the stock rootfs on
+boards with no Z-Wave hardware at all. They are shared vendor software across
+the line. Neither is evidence of a fitted module, and an earlier version of this
+row read them that way for the EA-3.
 
 ### The EA5's FPGA is why every EA carries FPGA drivers
 
