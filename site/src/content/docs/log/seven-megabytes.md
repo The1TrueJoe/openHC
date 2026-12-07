@@ -27,7 +27,7 @@ The usable ceiling is therefore about 7.0 MB:
 0x813000 - 0x100000  =  7.07 MB of protected-mode kernel
 ```
 
-That single number decides every kernel config question on this family. The
+That number decides what CEFDK is able to start. The
 stock x86 `i386_defconfig` builds a kernel that supports every PC ever made,
 and it exceeds the window on its own before any initramfs.
 
@@ -43,12 +43,17 @@ are forced rather than chosen:
 
 Linux 7.1.8 fits in 4.82 MB that way, about 2.2 MB clear.
 
-That headroom is spent now. Building the board x86_64 costs about 7 MB on its
-own. The [SGX driver](/log/the-impossible-gpu/) costs another 1.25 MB, most of
-it DRM core rather than the driver. The
-[size budget](/ea/boot-chain/#the-copy-window) is what every new feature is
-weighed against, and it is why several ship switched off, with the measured
-byte counts written down beside them.
+For a while that headroom decided every feature too. Building the board x86_64
+costs about 7 MB on its own, and the [SGX driver](/log/the-impossible-gpu/)
+another 1.25 MB, most of it DRM core rather than the driver, so the window was
+full before the interesting parts went in.
+
+It is not the ceiling any more. CEFDK starts a lean bootstrap kernel carrying
+just enough to reach p1, and `S00kexec` kexecs the real kernel from there before
+any service runs. kexec has no size limit, so the real kernel builds in DRM, the
+SGX545 driver with its microkernel linked into the image, and the CE5300 KMS
+driver. The 7 MB figure now bounds only the kernel CEFDK hands off from, and the
+[boot chain](/ea/boot-chain/#what-that-forces) covers the handoff.
 
 ## The legacy UART runs at eight times standard
 

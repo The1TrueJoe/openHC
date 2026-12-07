@@ -177,8 +177,8 @@ So the protected-mode kernel must stay under about **7.0 MB**
 (`0x813000 − 0x100000`). Precisely: CEFDK's `bootlinux` copy window measures
 **7,417,856 bytes**.
 
-This governs every configuration decision on the EA family. Measured budget on
-ea3-v2, x86_64:
+Measured on ea3-v2, x86_64, this is what one kernel carrying everything costs,
+and why the board does not boot one:
 
 | Build | bzImage | Headroom |
 |---|---|---|
@@ -192,13 +192,34 @@ netfilter, IPv6, Bluetooth, SCSI/ATA/MD, DRM, sound, media, ftrace or debug info
 
 ### What that forces
 
-Features written as `=y` land in the image whether the board uses them or not,
-so features that aren't needed to *reach the rootfs* are **modules**, loaded from
-p1 by udev: ALSA and ASoC, the switch (b53/DSA), USB storage and input, Wi-Fi,
-the SGX driver. Only e1000, sdhci/mmc, ext4, serial, PCI and ACPI must be built
-in. If a genuinely large kernel is ever unavoidable, the escape hatch is
-a small bootstrap kernel that `kexec`s the real one from p1, kexec has no such
-limit.
+The window bounds the kernel CEFDK starts, not the kernel the board ends up
+running. CEFDK's autoscript reads a fixed number of bytes, a slot size frozen at
+install time, so it can only start a kernel that fits. What it starts is a lean
+**bootstrap** kernel carrying just enough to reach p1: e1000, sdhci/mmc, ext4,
+serial, PCI and ACPI.
+
+`S00kexec` then runs before any service and kexecs `/boot/bzImage` from p1.
+kexec has no size limit, so the **real** kernel is as large as it needs to be,
+and builds in DRM, the SGX545 driver with its microkernel linked in through
+`EXTRA_FIRMWARE`, the CE5300 KMS driver and the regulator core. None of those
+would fit under 7.0 MB. The ASoC audio stack still loads as modules from p1.
+
+The handoff cannot wedge the board. It needs both `/boot/ohc-kexec.enable` and
+the staged kernel present, and the kernel it starts carries `ohc_kexec=1`, which
+makes the script exit on the second pass rather than kexec again. Delete either
+file and the board boots the bootstrap kernel as usual, which is the recovery
+path.
+
+It passes `intel_iommu=off` unconditionally. The real kernel builds Intel VT-d
+in, because DRM pulls `IOMMU_SUPPORT` and `INTEL_IOMMU` then defaults on, and
+this SoC's VT-d breaks SDHCI ADMA DMA, so the eMMC never initialises and root
+never mounts. The bootstrap kernel has no IOMMU driver, so the option is a no-op
+there.
+
+One detail worth having: `/dev/fb0`'s scanout buffer survives kexec, so the
+splash drawn on the bootstrap kernel stays on the panel straight through the
+handoff, instead of leaving the screen blank for the several seconds the real
+kernel spends bringing up the eMMC.
 
 ## Three board quirks you will hit
 
