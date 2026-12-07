@@ -407,7 +407,8 @@ fn ram_autoscript(kernel_container_len: u64, initrd_len: u64) -> Vec<String> {
 /// armed: an MFH item at `MFH_SCRIPT_OFF` of `MFH_SCRIPT_LEN` bytes, with the
 /// enable byte at `SCRIPT_ENABLE_OFF` = 0? Both hold on the EA-3 v2 (item [7],
 /// read 2026-10-15), which runs whatever that slot holds at every power-on. A
-/// box where either fails gets [`install_ramboot`]'s appended item instead.
+/// box where either fails gets [`install_ramboot`], which uses the slot if the
+/// item is there and appends an item if not.
 pub fn script_slot_armed(ssh: &Ssh) -> Result<bool> {
     let tbl = read_mtd(ssh, mfh::TABLE_OFF as u64, 0x200)?;
     let enable = read_mtd(ssh, cefdk::SCRIPT_ENABLE_OFF, 1)?;
@@ -457,9 +458,9 @@ fn mtd_erasesize(ssh: &Ssh) -> Result<u64> {
 /// NOR flash needs erasing before a write, and an unerased write only clears
 /// bits: without `flash_erase` (mtd-utils; Debian roots lack it unless
 /// installed) the boot script block would be garbled. Refuse before writing
-/// anything.
+/// anything. Stock 3.3.0's shell has no `command`, hence `which`.
 fn require_flash_tools(ssh: &Ssh) -> Result<()> {
-    if has_mtd(ssh) && !ssh.test("-n \"$(command -v flash_erase)\"") {
+    if has_mtd(ssh) && !ssh.test("-n \"$(command -v flash_erase 2>/dev/null || which flash_erase 2>/dev/null)\"") {
         bail!(
             "this box has no flash_erase (mtd-utils), which writing its boot script needs; \
              nothing written. On a Debian root: apt install mtd-utils"
@@ -849,6 +850,11 @@ pub fn install_ramboot(ssh: &Ssh, rel: &Release, p: &Progress) -> Result<()> {
     let content_blk_off = content_off & !0xffff; // 0x90000
     let params_blk_off = cefdk::SCRIPT_ENABLE_OFF & !0xffff; // 0xa0000
     let mut table_blk = read_mtd_block(ssh, table_blk_off)?;
+    // An EA3 whose own script item is there but off: CEFDK runs that item, not
+    // an appended one, so the script goes into it.
+    if mfh::has_stock_script_slot(&table_blk[0..0x200]) {
+        return install_into_stock_slot(ssh, kernel, initrd, &script, p);
+    }
     let mut content_blk = read_mtd_block(ssh, content_blk_off)?;
     let mut params_blk = read_mtd_block(ssh, params_blk_off)?;
 
@@ -889,6 +895,84 @@ pub fn install_ramboot(ssh: &Ssh, rel: &Release, p: &Progress) -> Result<()> {
 
     p.emit(Event::resolved("no-serial install complete — rebooting into openHC".into()));
     let _ = ssh.run("sync; (sleep 1; reboot) >/dev/null 2>&1 &", false);
+    Ok(())
+}
+
+/// [`install_ramboot`] on an EA3 whose stock MFH holds the script item CEFDK
+/// runs (0x91000, 0x800 B): the script goes into that item's erase sector and
+/// the enable byte is set; the item table and its hash are not touched.
+fn install_into_stock_slot(
+    ssh: &Ssh,
+    kernel: &[u8],
+    initrd: &[u8],
+    script: &[String],
+    p: &Progress,
+) -> Result<()> {
+    let blob = cefdk::build_autoscript(script).map_err(|e| anyhow!("{e} — nothing written"))?;
+    let esz = mtd_erasesize(ssh)?;
+    if !esz.is_power_of_two() || esz > 0x10000 {
+        bail!("mtd0 erase size {esz} is not a power of two up to 64 KiB — nothing written");
+    }
+    let sec_off = cefdk::MFH_SCRIPT_OFF & !(esz - 1);
+    let en_off = cefdk::SCRIPT_ENABLE_OFF & !(esz - 1);
+    let mut sec = read_mtd_sector(ssh, sec_off, esz)?;
+    cefdk::splice_script(&mut sec, sec_off, &blob).map_err(|e| anyhow!("{e} — nothing written"))?;
+    let mut en = read_mtd_sector(ssh, en_off, esz)?;
+    en[(cefdk::SCRIPT_ENABLE_OFF - en_off) as usize] = 0x00;
+    p.emit(Event::detail(format!(
+        "the MFH has this EA3's own script item at {:#x}: the script goes into it, the table stays as is",
+        cefdk::MFH_SCRIPT_OFF
+    )));
+
+    let (klen, ilen) = (kernel.len(), initrd.len());
+    p.emit(Event::step(format!("kernel {klen} B -> eMMC {RB_KERNEL_OFF:#x} (user partition)")));
+    dd_to_emmc(ssh, kernel, RB_KERNEL_OFF)?;
+    p.emit(Event::step(format!("initrd {ilen} B -> eMMC {RB_INITRD_OFF:#x}")));
+    dd_to_emmc(ssh, initrd, RB_INITRD_OFF)?;
+
+    // script first, the enable byte last
+    p.emit(Event::step(format!("SPI-NOR: script -> {:#x}", cefdk::MFH_SCRIPT_OFF)));
+    write_mtd_sector(ssh, sec_off, &sec)?;
+    p.emit(Event::step("SPI-NOR: enable autoscript".into()));
+    write_mtd_sector(ssh, en_off, &en)?;
+    mark_p1(ssh, p, true)?;
+
+    p.emit(Event::resolved("no-serial install complete — rebooting into openHC".into()));
+    let _ = ssh.run("sync; (sleep 1; reboot) >/dev/null 2>&1 &", false);
+    Ok(())
+}
+
+/// One erase sector of mtd0 at `off` (`esz` bytes).
+fn read_mtd_sector(ssh: &Ssh, off: u64, esz: u64) -> Result<Vec<u8>> {
+    let b64 = ssh
+        .run(&format!("dd if={MTD} bs={esz} skip={} count=1 2>/dev/null | base64", off / esz), true)
+        .with_context(|| format!("reading mtd0 sector {off:#x}"))?;
+    let raw = b64_decode(&b64).ok_or_else(|| anyhow!("bad base64 reading mtd0 {off:#x}"))?;
+    if raw.len() as u64 != esz {
+        bail!("mtd0 sector {off:#x} read back {} bytes, expected {esz}", raw.len());
+    }
+    Ok(raw)
+}
+
+/// Erase and rewrite the one erase sector at `off`, then check it byte for byte.
+/// The erase and the write run with SIGHUP ignored, so a dropped SSH session
+/// cannot leave the sector erased and unwritten.
+fn write_mtd_sector(ssh: &Ssh, off: u64, data: &[u8]) -> Result<()> {
+    let esz = data.len() as u64;
+    ssh.put_stream(
+        data,
+        &format!(
+            "cat > /tmp/ohc.sec && trap '' HUP && \
+             flash_erase {MTD} {off:#x} 1 >/dev/null 2>&1 && \
+             dd if=/tmp/ohc.sec of={MTD} bs={esz} seek={} count=1 conv=notrunc 2>/dev/null; \
+             rc=$?; sync; rm -f /tmp/ohc.sec; exit $rc",
+            off / esz
+        ),
+    )
+    .with_context(|| format!("writing mtd0 sector {off:#x}"))?;
+    if read_mtd_sector(ssh, off, esz)? != data {
+        bail!("mtd0 sector {off:#x} read back wrong — do NOT power-cycle before checking it");
+    }
     Ok(())
 }
 

@@ -240,6 +240,24 @@ pub fn build_autoscript(lines: &[String]) -> Result<Vec<u8>, String> {
     Ok(blob)
 }
 
+/// Put `script` (a [`build_autoscript`] blob) into the erase sector `sector`
+/// read from SPI-NOR at `sector_off`, over the stock script item at
+/// [`MFH_SCRIPT_OFF`]. Every byte outside that item stays as it was.
+pub fn splice_script(sector: &mut [u8], sector_off: u64, script: &[u8]) -> Result<(), String> {
+    if script.len() != MFH_SCRIPT_LEN {
+        return Err(format!("script is {} bytes, the item is {MFH_SCRIPT_LEN}", script.len()));
+    }
+    let end = sector_off + sector.len() as u64;
+    if MFH_SCRIPT_OFF < sector_off || MFH_SCRIPT_OFF + MFH_SCRIPT_LEN as u64 > end {
+        return Err(format!(
+            "script item {MFH_SCRIPT_OFF:#x} is not inside the sector {sector_off:#x}..{end:#x}"
+        ));
+    }
+    let at = (MFH_SCRIPT_OFF - sector_off) as usize;
+    sector[at..at + MFH_SCRIPT_LEN].copy_from_slice(script);
+    Ok(())
+}
+
 /// Inverse of [`build_autoscript`], for showing what a unit currently has.
 pub fn parse_autoscript(blob: &[u8]) -> Vec<String> {
     let mut out = vec![];
@@ -288,4 +306,29 @@ pub fn ramboot_autoscript_rd_up(
         format!("ord4 {G_RD_SIZE:#x} = {initrd_len:#x}"),
         format!("bootlinux \"{cmdline}\""),
     ]
+}
+
+#[cfg(test)]
+mod splice_tests {
+    use super::*;
+
+    #[test]
+    fn splice_only_touches_the_script_item() {
+        // a 4 KiB erase sector at 0x91000 (ea3v2): the script item, then ip_params at 0x91800
+        let mut sec: Vec<u8> = (0..0x1000u32).map(|i| (i * 7) as u8).collect();
+        let before = sec.clone();
+        let script = build_autoscript(&["emmc rd_up 0x800000 0x6000000 0x657000".into()]).unwrap();
+        splice_script(&mut sec, MFH_SCRIPT_OFF, &script).unwrap();
+        assert_eq!(&sec[..MFH_SCRIPT_LEN], &script[..]);
+        assert_eq!(&sec[MFH_SCRIPT_LEN..], &before[MFH_SCRIPT_LEN..]);
+        assert_eq!(parse_autoscript(&sec[..MFH_SCRIPT_LEN]), vec!["emmc rd_up 0x800000 0x6000000 0x657000"]);
+    }
+
+    #[test]
+    fn splice_refuses_a_sector_without_the_item() {
+        let script = build_autoscript(&["x".into()]).unwrap();
+        assert!(splice_script(&mut vec![0; 0x1000], MFH_SCRIPT_OFF + 0x1000, &script).is_err());
+        assert!(splice_script(&mut vec![0; 0x400], MFH_SCRIPT_OFF, &script).is_err());
+        assert!(splice_script(&mut vec![0; 0x1000], MFH_SCRIPT_OFF, &script[..0x10]).is_err());
+    }
 }
