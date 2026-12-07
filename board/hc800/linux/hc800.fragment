@@ -333,7 +333,7 @@ CONFIG_RTC_DRV_CMOS=y
 # pipe and draws into it; whether a TV sees it is unproven.
 CONFIG_DRM=y
 CONFIG_DRM_I915=y
-# UNVERIFIED on 7.1.8: i915 has carried gen2/gen3 (Pineview is gen3) for the
+# UNVERIFIED on 7.3.3: i915 has carried gen2/gen3 (Pineview is gen3) for the
 # whole mainline era, but upstream has periodically discussed dropping the old
 # gens. If this kernel's i915 no longer probes 8086:a001 the symptom is a boot
 # with no /dev/fb0 and no "i915" line in dmesg -- check that first rather than
@@ -374,7 +374,7 @@ CONFIG_IKCONFIG=y
 CONFIG_IKCONFIG_PROC=y
 
 # ── note on the stack protector ───────────────────────────────────────────
-# ea/common has to disable STACKPROTECTOR: musl + i386 + 7.1.8 disagree about
+# ea/common has to disable STACKPROTECTOR: musl + i386 + 7.3.3 disagree about
 # the per-CPU canary and the kernel panics in do_idle. x86_64 puts the canary at
 # a fixed %gs offset and is expected to be fine, so it is left ON here. If this
 # board panics with "stack-protector: Kernel stack is corrupted in: do_idle",

@@ -6,7 +6,7 @@ sidebar:
 ---
 
 Mainline dropped DM355 support around v6.2. This is what it took to bring it back
-far enough to boot Linux 7.1.8 on the hardware.
+far enough to boot Linux 7.3.3 on the hardware.
 
 ## The gap, verified against mainline
 
@@ -180,7 +180,7 @@ docker run -d --name openhc-kbuild --memory=3g debian:bookworm-slim sleep infini
 docker exec openhc-kbuild bash -c 'apt-get update -qq && apt-get install -y \
   gcc gcc-arm-linux-gnueabi make bc bison flex libssl-dev libelf-dev \
   wget xz-utils patch cpio ca-certificates'
-# fetch linux-7.1.8.tar.xz, extract, patch -p1 < 000N.patch
+# fetch linux-7.3.3.tar.xz, extract, patch -p1 < 000N.patch
 # make ARCH=arm CROSS_COMPILE=arm-linux-gnueabi- multi_v5_defconfig
 # scripts/config -e ARCH_DAVINCI -e ARCH_DAVINCI_DA850 -e COMMON_CLK; make olddefconfig
 # make ARCH=arm CROSS_COMPILE=arm-linux-gnueabi- drivers/clk/davinci/

@@ -101,7 +101,7 @@ ord4 0x837560 = 0x0             # rd_flag=0 (root on p1)
 bootlinux "console=ttyS0,115200 pci=realloc,nocrs root=/dev/mmcblk0p1 rootwait rw"
 ```
 
-**Proven standalone on hardware.** The EA3 self-boots our unsigned 7.1.8 kernel
+**Proven standalone on hardware.** The EA3 self-boots our unsigned 7.3.3 kernel
 from eMMC at every power-on, no button, no host, no network, rooted on p1 as a
 read-write ext4 filesystem.
 

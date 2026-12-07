@@ -39,7 +39,7 @@
  * split by vendor (arch/arm/boot/dts/nxp/imx/), but Buildroot copies a
  * BR2_LINUX_KERNEL_CUSTOM_DTS_PATH file into arch/arm/boot/dts/ itself. A bare
  * "imx6sl.dtsi" therefore does not resolve from where this file actually sits.
- * Verified by building this against a real 7.1.8 tree.
+ * Verified by building this against a real 7.3.3 tree.
  */
 #include "nxp/imx/imx6sl.dtsi"
 

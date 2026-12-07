@@ -366,7 +366,7 @@ offset. So the diff accepts 108 as well.
 
 ## What the first image is
 
-- **Kernel:** mainline 7.1.8, `omap2plus_defconfig` + `linux/hc250.fragment`.
+- **Kernel:** mainline 7.3.3, `omap2plus_defconfig` + `linux/hc250.fragment`.
 - **Device tree:** `linux/dts/ti/omap/c4-omap3-hc250.dts`, on `omap36xx.dtsi`. It sits
   under `ti/omap/` like the in-tree boards, because `omap36xx.dtsi` pulls in its clock
   files by bare name.

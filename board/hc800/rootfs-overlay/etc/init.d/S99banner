@@ -31,7 +31,7 @@ else
 fi
 
 # The USB radio is the one staging component in the image, so it is the one
-# most likely to have been dropped upstream by 7.1.8.
+# most likely to have been dropped upstream by 7.3.3.
 if [ -d /sys/class/net/wlan0 ]; then
     echo "  wlan0: present (r8712u bound; use wpa_supplicant -Dwext)"
 else

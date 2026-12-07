@@ -79,7 +79,7 @@ CONFIG_KEYBOARD_GPIO=y
 CONFIG_GPIOLIB=y
 CONFIG_GPIO_DAVINCI=y
 # GPIO from userspace: libgpiod 1.6.4 (Buildroot 2024.02.9) speaks the v1
-# chardev ABI, which 7.1.8 gates behind CONFIG_GPIO_CDEV_V1 (deprecated, default
+# chardev ABI, which 7.3.3 gates behind CONFIG_GPIO_CDEV_V1 (deprecated, default
 # off). Without it gpioset/gpioget/gpioinfo return EINVAL. SYSFS_LEGACY restores
 # the classic /sys/class/gpio/export as a fallback.
 CONFIG_GPIO_SYSFS=y

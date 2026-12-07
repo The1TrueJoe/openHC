@@ -123,7 +123,7 @@ TFTP server does not work: on an error U-Boot prints "Starting again" and loops.
 
 ## Current state
 
-**The openHC kernel boots on real silicon.** Linux 7.1.8 reaches userspace and
+**The openHC kernel boots on real silicon.** Linux 7.3.3 reaches userspace and
 prints `openhc-ioxv1 login:`.
 
 **Everything on the board works**, installed on the NAND:
@@ -151,7 +151,7 @@ GPIO controller as its interrupt parent, can't resolve its interrupt and fails
 with `-517`, "IRQ index 0 not found". The error names an IRQ; the cause is a
 domain that was never created.
 
-**libgpiod 1.6.4 needs `CONFIG_GPIO_CDEV_V1`**, which defaults **off** in 7.1.8.
+**libgpiod 1.6.4 needs `CONFIG_GPIO_CDEV_V1`**, which defaults **off** in 7.3.3.
 Without it `gpioset`, `gpioget` and `gpioinfo` all return `EINVAL`, tools that
 look broken against a kernel that's fine. Legacy sysfs GPIO additionally needs
 `GPIO_SYSFS_LEGACY`.

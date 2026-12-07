@@ -127,7 +127,7 @@ What is still carried:
 
 The move also changed configuration:
 
-- Kernel headers went to `CUSTOM_7_1`, matching the 7.1.8 kernel.
+- Kernel headers went to `CUSTOM_7_3`, matching the 7.3.3 kernel.
 - The EA external toolchain went to GCC 15 with 7.1 headers. GCC 15 defaults
   userspace to C23.
 - The EA family now gets the shared AirPlay 2 build like the HC-800, instead of

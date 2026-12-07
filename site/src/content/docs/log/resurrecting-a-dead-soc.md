@@ -2,7 +2,7 @@
 title: Resurrecting a dead SoC
 topic: Kernel
 summary: Mainline deleted the DM355 in v6.2. Four files bring it back, and the IO it was built for sits on balls that power up muxed to a camera port the board never populated.
-description: Linux 7.1.8 on the TI DaVinci DM355, and the pinmux that decides whether its relays exist.
+description: Linux 7.3.3 on the TI DaVinci DM355, and the pinmux that decides whether its relays exist.
 sidebar:
   order: 8
   label: Resurrecting a dead SoC
@@ -70,7 +70,7 @@ resolve its interrupt and fails with `-517`, "IRQ index 0 not found". The error
 names an IRQ. The cause is a domain that was never created.
 
 libgpiod 1.6.4 wants the v1 character-device ABI, `CONFIG_GPIO_CDEV_V1`, which
-defaults off in 7.1.8. Without it `gpioset`, `gpioget` and `gpioinfo` all
+defaults off in 7.3.3. Without it `gpioset`, `gpioget` and `gpioinfo` all
 return `EINVAL`.
 
 ## The relays are wired to a camera port

@@ -164,7 +164,7 @@ Each is safe on this hardware:
 
 Two are off for reasons other than size:
 
-- **Stack protector.** The Buildroot musl toolchain's SSP canary and the 7.1.8
+- **Stack protector.** The Buildroot musl toolchain's SSP canary and the 7.3.3
   per-CPU canary setup disagree. The secondary CPU's guard does not match, so
   `__stack_chk_fail` panics as soon as `swapper/1` enters `do_idle`
   (`stack-protector: Kernel stack is corrupted in: do_idle`).
@@ -282,7 +282,7 @@ The front ID button is `gpio-keys-polled` in `ea.dtsi`, read by
 `ohc-restore-button`. It is a module; udev loads it off the node's modalias.
 
 Userspace GPIO is libgpiod 1.6.4 (Buildroot 2024.02.9), which speaks the v1
-chardev ABI. 7.1.8 gates that behind `GPIO_CDEV_V1` (deprecated, default off);
+chardev ABI. 7.3.3 gates that behind `GPIO_CDEV_V1` (deprecated, default off);
 without it `gpioset`, `gpioget` and `gpioinfo` fail with `EINVAL` on a working
 chip (measured on an EA3). `GPIO_SYSFS_LEGACY` keeps `/sys/class/gpio/export` as
 a fallback.
