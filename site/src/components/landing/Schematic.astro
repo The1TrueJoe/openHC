@@ -3,10 +3,10 @@
 // none. Everything is stroked in `currentColor` so both themes work with no
 // second copy, and `--ohc-ink` dims the secondary strokes.
 //
-// `name` picks a drawing; `board` is the large hero board, the rest are the
-// small per-machine glyphs in the status matrix.
+// Generic, not any one board: these are the parts every controller here has,
+// not a layout traced off a unit.
 interface Props {
-  name: 'board' | 'ea' | 'hc800' | 'hc250' | 'ca1' | 'iox';
+  name: 'board';
   class?: string;
 }
 const { name, class: cls } = Astro.props;
@@ -90,101 +90,6 @@ const { name, class: cls } = Astro.props;
         <rect x="228" y="42" width="14" height="22" rx="2" />
         <rect x="250" y="42" width="14" height="22" rx="2" />
         <rect x="272" y="42" width="14" height="22" rx="2" />
-      </g>
-    </svg>
-  )
-}
-
-{
-  name === 'ea' && (
-    <svg class:list={['ohc-schem', cls]} viewBox="0 0 64 44" aria-hidden="true">
-      <rect x="2" y="4" width="60" height="36" rx="3" class="pcb" />
-      <rect x="22" y="13" width="20" height="18" rx="2" class="part key" />
-      <rect x="47" y="12" width="10" height="8" rx="1" class="part" />
-      <rect x="47" y="25" width="10" height="8" rx="1" class="part" />
-      <g class="jack">
-        <rect x="7" y="13" width="9" height="7" rx="1" />
-        <rect x="7" y="24" width="9" height="7" rx="1" />
-      </g>
-      <g class="trace">
-        <path d="M42 18 H47" />
-        <path d="M42 26 H47" />
-        <path d="M22 18 H16" />
-      </g>
-    </svg>
-  )
-}
-
-{
-  name === 'hc800' && (
-    <svg class:list={['ohc-schem', cls]} viewBox="0 0 64 44" aria-hidden="true">
-      {/* a PC: a motherboard with a DIMM edge and a drive */}
-      <rect x="2" y="4" width="60" height="36" rx="3" class="pcb" />
-      <rect x="9" y="14" width="16" height="16" rx="2" class="part key" />
-      <g class="part">
-        <rect x="30" y="10" width="4" height="24" rx="1" />
-        <rect x="36" y="10" width="4" height="24" rx="1" />
-      </g>
-      <rect x="45" y="14" width="13" height="16" rx="2" class="part" />
-      <g class="trace">
-        <path d="M25 22 H30" />
-        <path d="M40 22 H45" />
-      </g>
-    </svg>
-  )
-}
-
-{
-  name === 'hc250' && (
-    <svg class:list={['ohc-schem', cls]} viewBox="0 0 64 44" aria-hidden="true">
-      <rect x="2" y="4" width="60" height="36" rx="3" class="pcb" />
-      <rect x="12" y="14" width="18" height="16" rx="2" class="part key" />
-      {/* the interior SD card */}
-      <path d="M38 12 h14 a2 2 0 0 1 2 2 v16 a2 2 0 0 1 -2 2 h-14 a2 2 0 0 1 -2 -2 v-13 z" class="part" />
-      <g class="trace">
-        <path d="M30 22 H36" />
-      </g>
-      <g class="pin">
-        <path d="M12 18 h-5 M12 26 h-5" />
-      </g>
-    </svg>
-  )
-}
-
-{
-  name === 'ca1' && (
-    <svg class:list={['ohc-schem', cls]} viewBox="0 0 64 44" aria-hidden="true">
-      {/* headless: no jacks, one combo serial */}
-      <rect x="2" y="4" width="60" height="36" rx="3" class="pcb" />
-      <rect x="20" y="14" width="18" height="16" rx="2" class="part key" />
-      <rect x="45" y="16" width="11" height="12" rx="1" class="part" />
-      <g class="jack">
-        <rect x="7" y="17" width="8" height="10" rx="1" />
-      </g>
-      <g class="trace">
-        <path d="M38 22 H45" />
-        <path d="M20 22 H15" />
-      </g>
-    </svg>
-  )
-}
-
-{
-  name === 'iox' && (
-    <svg class:list={['ohc-schem', cls]} viewBox="0 0 64 44" aria-hidden="true">
-      {/* the IO bar: SoC plus FPGA, and a bank of terminals */}
-      <rect x="2" y="4" width="60" height="36" rx="3" class="pcb" />
-      <rect x="12" y="12" width="15" height="14" rx="2" class="part key" />
-      <rect x="33" y="12" width="15" height="14" rx="2" class="part" />
-      <g class="jack">
-        <rect x="9" y="31" width="6" height="6" rx="1" />
-        <rect x="18" y="31" width="6" height="6" rx="1" />
-        <rect x="27" y="31" width="6" height="6" rx="1" />
-        <rect x="36" y="31" width="6" height="6" rx="1" />
-        <rect x="45" y="31" width="6" height="6" rx="1" />
-      </g>
-      <g class="trace">
-        <path d="M27 19 H33" />
       </g>
     </svg>
   )

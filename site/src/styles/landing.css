@@ -1,9 +1,8 @@
 /* openHC — the landing page.
  *
- * Section rhythm is fixed: lowercase eyebrow, a sentence-case heading that
- * ends in a full stop, one sub-line, then the thing itself. Everything is
- * built on the theme's own custom properties so light and dark need no second
- * copy, and every drawing strokes `currentColor`.
+ * Section rhythm is fixed: a heading, one sub-line, then the thing itself.
+ * Everything is built on the theme's own custom properties so light and dark
+ * need no second copy, and every drawing strokes `currentColor`.
  */
 
 .ohc-landing {
@@ -39,20 +38,11 @@
   border-top: 1px solid var(--ohc-rule);
 }
 
-.ohc-landing .eyebrow {
-  margin: 0 0 0.5rem;
-  font-family: var(--sl-font-mono);
-  font-size: var(--sl-text-xs);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--sl-color-text-accent);
-}
-
 .ohc-landing h2 {
   margin: 0;
-  font-size: clamp(1.5rem, 3.6vw, 2.1rem);
-  line-height: 1.15;
-  letter-spacing: -0.022em;
+  font-size: clamp(1.6rem, 3.9vw, 2.25rem);
+  line-height: 1.12;
+  letter-spacing: -0.024em;
   font-weight: 650;
   color: var(--sl-color-white);
   border: 0;
@@ -194,76 +184,32 @@
 
 /* --- the status matrix --------------------------------------------------- */
 
-.ohc-landing .matrix { margin-top: 1.9rem; }
-
-.ohc-landing .matrix-head {
-  display: none;
-  gap: 0;
-  padding-left: calc(9.5rem + 1rem);
-  margin-bottom: 0.4rem;
+.ohc-landing .matrix {
+  list-style: none;
+  margin: 1.9rem 0 0;
+  padding: 0;
 }
-.ohc-landing .matrix-head .sh {
-  width: 2.6rem;
-  font-family: var(--sl-font-mono);
-  font-size: 0.62rem;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--sl-color-gray-3);
-}
-
-.ohc-landing .machine {
-  display: grid;
-  grid-template-columns: 13rem minmax(0, 1fr);
-  gap: 1rem 1.5rem;
-  padding: 1.1rem 0;
-  border-top: 1px solid var(--ohc-rule);
-}
-.ohc-landing .machine:first-of-type { border-top: 0; }
-
-.ohc-landing .machine-id {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.7rem;
-}
-.ohc-landing .machine-id .glyph {
-  width: 3rem;
-  flex: none;
-  color: var(--sl-color-gray-3);
-}
-.ohc-landing .mn {
-  display: block;
-  font-weight: 650;
-  font-size: var(--sl-text-sm);
-  color: var(--sl-color-white);
-  text-decoration: none;
-  line-height: 1.3;
-}
-.ohc-landing .mn:hover { color: var(--sl-color-text-accent); }
-.ohc-landing .ms {
-  display: block;
-  font-size: var(--sl-text-xs);
-  color: var(--sl-color-gray-3);
-  margin-top: 0.1rem;
-}
-
-.ohc-landing .rows { list-style: none; margin: 0; padding: 0; }
 .ohc-landing .row {
   display: grid;
-  grid-template-columns: 7.5rem 7.5rem minmax(0, 1fr);
+  grid-template-columns: 9rem 11rem 8rem minmax(0, 1fr);
   align-items: baseline;
-  gap: 0.5rem 1rem;
-  padding: 0.3rem 0;
+  gap: 0.35rem 1.5rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--ohc-rule);
   font-size: var(--sl-text-sm);
 }
-.ohc-landing .bid {
-  font-family: var(--sl-font-mono);
-  font-size: 0.78rem;
-  color: var(--sl-color-gray-1);
+.ohc-landing .row:first-child { border-top: 0; }
+.ohc-landing .cname {
+  font-weight: 650;
+  color: var(--sl-color-white);
+  text-decoration: none;
 }
-.ohc-landing .bnote { color: var(--sl-color-gray-3); font-size: var(--sl-text-xs); }
+.ohc-landing .cname:hover { color: var(--sl-color-text-accent); }
+.ohc-landing .csoc { color: var(--sl-color-gray-3); font-size: var(--sl-text-xs); }
+.ohc-landing .cnote { color: var(--sl-color-gray-2); }
 
-/* The ladder: three pips, filled to the step this profile has reached, with
- * the step's name beside them so it does not rely on colour alone. */
+/* The ladder: three pips, filled to the step this board has reached, with the
+ * step's name beside them so it never rests on colour alone. */
 .ohc-landing .ladder {
   display: inline-flex;
   align-items: center;
@@ -284,12 +230,10 @@
   text-transform: uppercase;
   color: var(--ohc-off);
 }
-.ohc-landing .step-2 .pip.on,
-.ohc-landing .step-2 .reached { background: var(--ohc-warn); }
-.ohc-landing .step-2 .reached { background: none; color: var(--ohc-warn); }
+.ohc-landing .step-2 .pip.on { background: var(--ohc-warn); }
+.ohc-landing .step-2 .reached { color: var(--ohc-warn); }
 .ohc-landing .step-3 .pip.on { background: var(--ohc-ok); }
 .ohc-landing .step-3 .reached { color: var(--ohc-ok); }
-.ohc-landing .step-3 .bid { color: var(--sl-color-white); font-weight: 600; }
 
 /* --- the way in ---------------------------------------------------------- */
 
@@ -303,7 +247,7 @@
 }
 .ohc-landing .doors li {
   display: grid;
-  grid-template-columns: 7rem minmax(0, 1.25fr) minmax(0, 1fr) 7.5rem;
+  grid-template-columns: 7rem minmax(0, 1.3fr) minmax(0, 1fr);
   gap: 0.3rem 1.2rem;
   align-items: baseline;
   padding: 0.85rem 1.1rem;
@@ -320,19 +264,6 @@
   font-size: 0.82em;
   color: var(--sl-color-text-accent);
 }
-.ohc-landing .dflash {
-  justify-self: start;
-  font-family: var(--sl-font-mono);
-  font-size: 0.64rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  padding: 0.15rem 0.45rem;
-  border-radius: 0.25rem;
-  border: 1px solid currentColor;
-  white-space: nowrap;
-}
-.ohc-landing .dflash.no { color: var(--ohc-ok); }
-.ohc-landing .dflash.yes { color: var(--ohc-warn); }
 
 /* --- the stack cross-section --------------------------------------------- */
 
@@ -416,13 +347,6 @@
   letter-spacing: -0.04em;
   color: var(--sl-color-white);
   font-variant-numeric: tabular-nums;
-}
-.ohc-landing .stat .unit {
-  font-size: 0.45em;
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--sl-color-gray-3);
-  margin-left: 0.1em;
 }
 .ohc-landing .stat .sl {
   margin: 0.45rem 0 0;
@@ -527,8 +451,7 @@
   .ohc-landing .doors li {
     grid-template-columns: 6.5rem minmax(0, 1fr);
   }
-  .ohc-landing .dchecks,
-  .ohc-landing .dflash { grid-column: 2; }
+  .ohc-landing .dchecks { grid-column: 2; }
 }
 
 @media (max-width: 56rem) {
@@ -539,12 +462,13 @@
 }
 
 @media (max-width: 48rem) {
-  .ohc-landing .machine { grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
   .ohc-landing .row {
     grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 0.15rem;
+    row-gap: 0.2rem;
   }
-  .ohc-landing .bnote { grid-column: 1 / -1; }
+  .ohc-landing .csoc { grid-column: 1; }
+  .ohc-landing .ladder { grid-column: 2; grid-row: 1; justify-self: end; }
+  .ohc-landing .cnote { grid-column: 1 / -1; }
   .ohc-landing .entries { grid-template-columns: minmax(0, 1fr); }
   .ohc-landing .stack li { grid-template-columns: minmax(0, 1fr); }
   .ohc-landing .stack .ldesc { grid-column: 1; }
