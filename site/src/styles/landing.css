@@ -124,13 +124,6 @@
 }
 .ohc-landing .btn.ghost { background: transparent; }
 
-.ohc-landing .hero-art .caption {
-  margin: 0.9rem 0 0;
-  font-size: var(--sl-text-xs);
-  line-height: 1.5;
-  color: var(--sl-color-gray-3);
-  max-width: 28rem;
-}
 
 /* --- schematics ---------------------------------------------------------- */
 /* There are no hardware photographs in this repository, so the illustration
