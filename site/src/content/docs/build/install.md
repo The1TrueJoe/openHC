@@ -16,7 +16,7 @@ identify the board for you. This page is what it does, and what to do by hand.
 | Method | What it does | Boards | Needs |
 |---|---|---|---|
 | **network** | over SSH into a running system: writes the eMMC container and, on a secure-boot part, the boot autoscript | EA family | an IP address |
-| **uboot** | copies `zImage` + DTB + `boot.scr` onto the vfat partition | CA-1 | an IP address |
+| **uboot** | over SSH from stock or openHC: boots a RAM installer once through U-Boot's `${script}`, writes the root to p2 from it, leaves `boot.scr` on the vfat partition | CA-1 | an IP address |
 | **serial** | drives the CEFDK shell over a console | EA family | a USB-serial adapter and the ID button |
 | manual | copy two files, edit a text file | HC-800 | an IP address |
 
@@ -108,21 +108,42 @@ shell restores the stock verified boot path without touching anything else.
 
 ## CA-1
 
-The cleanest install of the four, because the stock `bootcmd` already looks for a
-file that doesn't exist.
+The stock `bootcmd` sources `${script}` (`boot.scr`) from the eMMC's **vfat p1**
+before it falls back to the stock kernel, so openHC boots from three files there:
+its zImage, its DTB and a `boot.scr` that mounts the root on **p2**. p2 is also the
+root of whatever runs now, and a mounted root cannot be overwritten, so the
+flasher installs in two stages, like the EA's:
 
 ```sh
-make image BOARD=ca1
+ohc-flash install <ip>                    # stock or openHC; downloads the release
+ohc-flash install <ip> --images openhc-ca1-v0.1.0.zip
 ```
 
-Then copy `zImage`, the DTB and `boot.scr` onto the eMMC's **vfat p1**. The
-bootloader tries `fatload mmc 1:1 ${loadaddr} boot.scr; source` before the stock
-kernel on every boot, so the file takes over immediately.
+1. **From the running system** it copies a RAM installer to p1 under names of
+   its own (`ohc-install-zImage`, `ohc-install.dtb`, `ohc-install-initrd`,
+   `ohc-install.scr`), sets U-Boot's `script` to `ohc-install.scr` with
+   `fw_setenv`, and reboots. The installer's initramfs is built by the flasher
+   from the release's own `rootfs.tar` (busybox, musl and dropbear, nothing
+   else), and comes up on the address the box had, with the same SSH keys.
+2. That script sets `script` back to `boot.scr` and saves the environment
+   **before** it boots the installer. Every later boot is the one the box had: an
+   installer that never comes up costs a power cycle, a `bootz` that fails runs
+   `bootcmd` again, a kernel panic reboots (`panic=10`), and an installer no
+   flasher reaches within ten minutes reboots itself.
+3. **From the installer** p2 is a plain block device: the flasher streams
+   `rootfs.ext2` to it, copies the per-box settings in `/data/ohc/*.env` (radio
+   mode, for one) and root's `authorized_keys` into the new root, puts the release's zImage, DTB and
+   `boot.scr` on p1, removes the installer and reboots into openHC.
 
-**Delete `boot.scr` to go back to stock.** Nothing else changes.
+Everything else on p2 is gone afterwards, `/data` included: back up what you
+want to keep. Control4's recovery is untouched: p3 and the SPI-NOR recovery kernel
+are never written, so `ohc-flash restore` (or the recessed button) still puts
+stock back.
 
-There's also a RAM-only path: `make netboot BOARD=ca1`, holding the ID button at
-power-on for manufacturing mode, which writes no flash at all.
+By hand, from `make image BOARD=ca1`: the same three files onto p1, and
+`rootfs.ext4` onto p2 from something that is not running on p2 (the stock
+recovery kernel's `c4` shell, or `make netboot BOARD=ca1` with the ID button held
+at power-on for manufacturing mode, which writes no flash at all).
 
 :::danger[The U-Boot console is password-locked]
 There is no way to a U-Boot prompt over serial on this board, the autoboot

@@ -965,6 +965,17 @@ fn install_image(rest: &[String], with: Install) -> bool {
         return true;
     }
 
+    if m == Method::Uboot {
+        if !yes && !confirm("re-image p2 (the root, /data with it) through a one-boot RAM installer") {
+            return false;
+        }
+        if let Err(e) = ca1::install(&ssh, &rel, &Progress::stdout()) {
+            eprintln!("  {e:#}");
+            return false;
+        }
+        return true;
+    }
+
     if m != Method::Network {
         eprintln!("  {} is not wired into the CLI yet", m.name());
         return false;

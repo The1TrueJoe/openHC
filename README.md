@@ -55,6 +55,18 @@ on the same network. No serial cable, and the lid stays on.
 5. Press **Install**. The controller restarts on its own, once or twice, over a
    few minutes. Leave it powered until the flasher says it is done.
 
+How each controller takes it, all over SSH from whatever it runs now:
+
+| Controller | What the install writes |
+|---|---|
+| EA-1, EA-3 | the kernel slot ahead of p1, then the root on p1 from a RAM installer |
+| CA-1 | a one-boot RAM installer on its boot partition, then the root on p2 from it; `/data` is replaced |
+| HC-800 | a kernel partition and a GRUB entry; Control4's root is kept |
+| HC-250 | the interior SD card |
+| IO Extender (v1) | the half of the NAND Control4 never used |
+
+None of them writes the controller's factory recovery.
+
 Then open the controller's address in a browser for openHC's own page. Its
 address can change when it restarts; the flasher's **Find it again** shows the
 new one. SSH works too: `ssh root@<address>`, password `openhc` (change it with

@@ -12,7 +12,8 @@ pub enum Method {
     /// Over SSH into a running system: write the eMMC container and, on a
     /// secure-boot part, the MFH autoscript. No serial, no button.
     Network,
-    /// Copy zImage + DTB + boot.scr onto the CA-1's vfat partition.
+    /// CA-1: boot a RAM installer once through stock U-Boot's `${script}`, write
+    /// the rootfs to p2 from it, and leave the release's boot.scr on p1.
     Uboot,
     /// Drive the CEFDK shell over serial. Needs a console and the ID button;
     /// the fallback when nothing is running to ssh into.
@@ -54,7 +55,7 @@ impl Method {
     pub fn summary(self) -> &'static str {
         match self {
             Method::Network => "over SSH — no serial, no button (default)",
-            Method::Uboot => "copy files to the vfat partition — no serial (CA-1)",
+            Method::Uboot => "over SSH through a one-boot RAM installer — no serial, no button (CA-1)",
             Method::Serial => "via the CEFDK shell — needs a serial console and the ID button",
             Method::Kexec => "run it from RAM — writes nothing to disk, reverts on a power cycle",
             Method::Grub => "install to the kernel partition — survives a power cut (HC-800)",
@@ -192,19 +193,40 @@ pub fn plan(board: &Board, method: Method) -> Plan {
                     .into(),
             }
         }
-        Method::Uboot => Plan {
-            method,
-            steps: vec![
-                "mount the vfat 'kernel' partition (mmcblk1p1)".into(),
-                "copy zImage, DTB and boot.scr onto it".into(),
-                "reboot — U-Boot's stock bootcmd picks up boot.scr".into(),
-            ],
-            writes: vec!["mmcblk1p1: zImage, *.dtb, boot.scr (files, not raw offsets)".into()],
-            needs_serial: false,
-            needs_button: false,
-            reversible: "delete boot.scr from the vfat partition; the stock boot path returns"
-                .into(),
-        },
+        Method::Uboot => {
+            use crate::ca1::*;
+            Plan {
+                method,
+                steps: vec![
+                    format!(
+                        "copy a RAM installer to {FAT_PART} ({INSTALLER_KERNEL}, {INSTALLER_DTB}, \
+                         {INSTALLER_INITRD}, {INSTALLER_SCRIPT}); the initramfs is built from the \
+                         release's rootfs.tar"
+                    ),
+                    format!(
+                        "set U-Boot's `script` to {INSTALLER_SCRIPT} and reboot; that script sets it \
+                         back to boot.scr before it boots the installer, so a power cycle always \
+                         boots the box as it was"
+                    ),
+                    format!(
+                        "from the installer: rootfs.ext2 -> {ROOT_PART}; /data/ohc/*.env and root's \
+                         authorized_keys carried over"
+                    ),
+                    "put the release's zImage, DTB and boot.scr on p1 and reboot into openHC".into(),
+                ],
+                writes: vec![
+                    format!("{ROOT_PART}: the whole root, /data included (stock's root, or openHC's)"),
+                    format!("{FAT_PART}: boot.scr, openhc-ca1-zImage, c4-imx6sl-ca1.dtb (files)"),
+                    "U-Boot environment: `script`, for one boot".into(),
+                ],
+                needs_serial: false,
+                needs_button: false,
+                reversible: "`ohc-flash restore` (or the recessed button) runs Control4's factory \
+                             restore, which re-images p2 from p3; p3 and the SPI-NOR recovery kernel \
+                             are never written"
+                    .into(),
+            }
+        }
         Method::Kexec if board.family == Family::Omap => Plan {
             method,
             steps: vec![

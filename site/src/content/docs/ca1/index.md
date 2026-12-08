@@ -119,7 +119,10 @@ bootcmd = setenv hostname ca1-${ethaddr}; mmc dev ${mmcdev}; mmc dev ${mmcdev};
    no `boot.scr` on the unit today**, so dropping one there's a clean, reversible
    takeover of the boot path that needs no serial console, no soldering and no
    bootloader reflash. Delete the file to go back to stock. **This is the
-   recommended bring-up loop for this board.**
+   recommended bring-up loop for this board**, and how openHC boots once
+   installed. `loadbootscript` loads `${script}`, so the flasher's install points
+   `script` at a one-boot RAM installer instead (see
+   [installing](/build/install/#ca-1)).
 2. **`zImage` + DTB on the FAT partition**: replace or add alongside.
 3. **TFTP** (`loadtftp` / `netboot`), with `image_path=ca1`, `image=zImage`.
    `netboot` even does the DHCP itself.
@@ -385,7 +388,9 @@ Work remaining, roughly in order:
    from the pin groups decoded out of the vendor DTB. Its `fsl,pins` entries are
    raw 6-tuples rather than `MX6SL_PAD_*` macros: correct, but a readability
    cleanup is owed.
-2. **Boot it via `boot.scr`.** Non-destructive, reversible, no serial needed.
+2. **Boot it via `boot.scr`.** Done: `ohc-flash install <ip>` installs from stock
+   or openHC over SSH through a one-boot RAM installer (see
+   [installing](/build/install/#ca-1)).
 3. **Wi-Fi on the in-tree `rtl8723bs`**, which needs the PWM3 32 kHz clock
    re-expressed as a mainline clock provider.
 4. **Zigbee and Z-Wave** run on openHC's `zigbee-bridge` and `zwave-bridge`

@@ -22,7 +22,7 @@ use eframe::egui::{self, Color32, RichText};
 use ohc_flash_core::board::Running;
 use ohc_flash_core::board::Family;
 use ohc_flash_core::{board, image, method, Board, Identity, Method};
-use ohc_flash_engine::{choice, control4, hc250, hc800, iox, network, updates, Event, GhRelease, Install, Progress, Release, Zigbee};
+use ohc_flash_engine::{ca1, choice, control4, hc250, hc800, iox, network, updates, Event, GhRelease, Install, Progress, Release, Zigbee};
 use ohc_flash_transport as tp;
 
 /// This flasher's own version, baked in by CI (`OHC_VERSION`) so it can tell
@@ -1023,7 +1023,7 @@ impl App {
 
         ui.add_space(12.0);
         match chosen {
-            Some(m @ (Method::Network | Method::Kexec | Method::Grub | Method::Nand | Method::Sd)) => {
+            Some(m @ (Method::Network | Method::Uboot | Method::Kexec | Method::Grub | Method::Nand | Method::Sd)) => {
                 let plan = method::plan(b, m);
                 // Said before anything else, because on the HC-800 the default
                 // method writes to no partition at all, and that is the single
@@ -1933,6 +1933,10 @@ fn run_install(
         Method::Nand => {
             return iox::install_nand(ssh, rel, p).map_err(|e| format!("{e:#}"));
         }
+        // Waits for its own reboots (installer, then openHC) internally.
+        Method::Uboot => {
+            return ca1::install(ssh, rel, p).map_err(|e| format!("{e:#}"));
+        }
         _ => {}
     }
 
@@ -2035,7 +2039,7 @@ fn gate(
                 unknown: None,
             };
             match method::choose(&probe, None).0 {
-                Some(Method::Network | Method::Kexec | Method::Grub | Method::Nand | Method::Sd) => None,
+                Some(Method::Network | Method::Uboot | Method::Kexec | Method::Grub | Method::Nand | Method::Sd) => None,
                 Some(other) => Some(format!("the {} method is command-line only", other.name())),
                 None => Some("no install method applies to this controller".into()),
             }
@@ -2086,15 +2090,19 @@ mod tests {
     }
 
     /// The gate is the last thing between a user and a wrong write, so it gets
-    /// the test: a CA-1 must not reach the network installer the wizard drives.
+    /// the test: an EA at the CEFDK shell has only the serial method, which the
+    /// wizard does not drive.
     #[test]
     fn gate_stops_a_board_this_app_cannot_flash() {
-        let ea = id_for("ea3-v2");
-        assert!(gate(Step::Check, "1.2.3.4", Some(&ea), ea.board, false, None).is_none());
+        for name in ["ea3-v2", "ca1"] {
+            let id = id_for(name);
+            assert!(gate(Step::Check, "1.2.3.4", Some(&id), id.board, false, None).is_none(), "{name}");
+        }
 
-        let ca = id_for("ca1");
-        let why = gate(Step::Check, "1.2.3.4", Some(&ca), ca.board, false, None).unwrap();
-        assert!(why.contains("uboot"), "{why}");
+        let mut ea = id_for("ea3-v2");
+        ea.running = Running::Cefdk;
+        let why = gate(Step::Check, "1.2.3.4", Some(&ea), ea.board, false, None).unwrap();
+        assert!(why.contains("serial"), "{why}");
     }
 
     #[test]

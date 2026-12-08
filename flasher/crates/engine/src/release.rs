@@ -93,6 +93,8 @@ pub const KNOWN: &[&str] = &[
     "bzImage",
     "rootfs.cpio.gz",
     "rootfs.ext2",
+    // The CA-1 installer's initramfs is built from it (core::ca1::installer_cpio).
+    "rootfs.tar",
     "rootfs.ext2.gz",
     "boot-init.cpio.gz",
     "zImage",
