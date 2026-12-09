@@ -6,7 +6,7 @@ sidebar:
 ---
 
 **The EA's GPU runs a fully open stack:** [powervr_sgx](https://github.com/The1TrueJoe/powervr_sgx)
-0.2.2, a DRM kernel driver, an open microkernel and a Mesa gallium driver for the
+0.2.4, a DRM kernel driver, an open microkernel and a Mesa gallium driver for the
 SGX545. No Intel or Imagination code runs on the box, and the userspace is
 native 64-bit. The on-screen web view is the HC-800's: WebKit's WPE Platform DRM
 display, on Mesa.
