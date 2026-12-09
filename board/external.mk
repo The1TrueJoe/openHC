@@ -169,6 +169,16 @@ define OHC_KERNEL_MIRROR_HOOK
 endef
 LINUX_POST_PATCH_HOOKS += OHC_KERNEL_MIRROR_HOOK
 
+# powervr_sgx targets drm-misc-next; its compat.sh patches the installed copy
+# for an older kernel (dma_fence_init without flags, DRIVER_GEM_GPUVA).
+ifeq ($(BR2_OHC_EA_KERNEL_DRIVERS),y)
+define OHC_POWERVR_SGX_COMPAT_HOOK
+	sh $(BR2_EXTERNAL_OPENHC_PATH)/ea/common/powervr_sgx/drm/ci/compat.sh \
+		$(LINUX_DIR) $(LINUX_DIR)/drivers/gpu/drm/powervr_sgx
+endef
+LINUX_POST_PATCH_HOOKS += OHC_POWERVR_SGX_COMPAT_HOOK
+endif
+
 # A board's own DT files (its .dts, plus the model's .dtsi for the EA family)
 # live in the board folders, not a kernel mirror. Copy them next to the shared
 # .dtsi files the mirror installed. BR2_OHC_BOARD_DTS is written by
