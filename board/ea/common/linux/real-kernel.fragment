@@ -37,3 +37,8 @@ CONFIG_MODULES=y
 # No module signing (secure boot is off on this hardware).
 # CONFIG_MODULE_SIG is not set
 # CONFIG_MODULE_SIG_ALL is not set
+
+# --- TEST ONLY: lockdep for the e1000 v5 HW test ---
+CONFIG_DEBUG_KERNEL=y
+CONFIG_PROVE_LOCKING=y
+CONFIG_DEBUG_ATOMIC_SLEEP=y

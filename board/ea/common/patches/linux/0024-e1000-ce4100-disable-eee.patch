@@ -1,4 +1,7 @@
-e1000: disable EEE on a CE4100 PHY under phylink
+From 1282aebb2e29d7ed8952d05bdcd0a71175097ba0 Mon Sep 17 00:00:00 2001
+From: Joseph Telaak <joseph@telaak.dev>
+Date: Mon, 16 Nov 2026 06:13:45 -0500
+Subject: [PATCH] e1000: disable EEE on a CE4100 PHY under phylink
 
 The MAC has no LPI support. phylink only disables EEE in a PHY when the
 MAC implements the LPI operations, so the PHY keeps its default EEE
@@ -7,18 +10,21 @@ once a second while the link idles, and a link LED offloaded to the PHY
 no longer shows the link state.
 
 Implement the LPI operations with no LPI capabilities, so that phylink
-disables EEE in the PHY.
+disables EEE in the PHY. With them, phylink also tells the PHY when it
+attaches to keep its receive clock running in LPI, as
+eee_rx_clk_stop_enable stays false.
 
-Author: Joseph Telaak <joseph@telaak.dev>
+Reviewed-by: Maxime Chevallier <maxime.chevallier@bootlin.com>
+Signed-off-by: Joseph Telaak <joseph@telaak.dev>
 ---
  drivers/net/ethernet/intel/e1000/e1000_main.c | 16 ++++++++++++++++
  1 file changed, 16 insertions(+)
 
 diff --git a/drivers/net/ethernet/intel/e1000/e1000_main.c b/drivers/net/ethernet/intel/e1000/e1000_main.c
-index e8c458c9f87a..9baf2ebabf8b 100644
+index 5a1dbd9c3c35..f84c83c811e1 100644
 --- a/drivers/net/ethernet/intel/e1000/e1000_main.c
 +++ b/drivers/net/ethernet/intel/e1000/e1000_main.c
-@@ -1058,10 +1058,26 @@ static void e1000_mac_link_up(struct phylink_config *config,
+@@ -1076,10 +1076,26 @@ static void e1000_mac_link_up(struct phylink_config *config,
  	mutex_unlock(&adapter->phylink_lock);
  }
  
@@ -45,3 +51,6 @@ index e8c458c9f87a..9baf2ebabf8b 100644
  };
  
  /**
+-- 
+2.50.1 (Apple Git-155)
+
