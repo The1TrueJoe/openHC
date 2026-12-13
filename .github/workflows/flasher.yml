@@ -154,6 +154,10 @@ jobs:
           sed "s/__VERSION__/${{ steps.ver.outputs.version }}/g" \
             crates/gui/macos/Info.plist > "$app/Contents/Info.plist"
           plutil -lint "$app/Contents/Info.plist"
+          # Ad-hoc sign the bundle: unsigned, a downloaded .app reports as
+          # "damaged"; ad-hoc it gets Gatekeeper's normal Open Anyway path.
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
           asset="ohc-flasher-${{ steps.ver.outputs.version }}-macos.zip"
           # -X drops extra macOS attributes so no __MACOSX/._ junk lands in the zip.
           zip -r -X "$asset" "$app"

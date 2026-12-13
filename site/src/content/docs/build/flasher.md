@@ -107,9 +107,27 @@ and Linux on every push, and attaches them to GitHub releases. Image bundles are
 built per board and attached to the same releases, so the flasher can pull the
 latest image for a board directly.
 
-The binaries are **unsigned**, there's no Apple or Windows signing certificate,
-so first launch needs a right-click → Open on macOS and "More info → Run anyway"
-on Windows.
+The binaries are **unsigned**: there's no Apple or Windows signing certificate.
+The macOS bundle is ad-hoc signed, so first launch is a right-click → **Open**
+(or System Settings → Privacy & Security → **Open Anyway**) rather than a
+"damaged" error. On Windows it's SmartScreen's **More info** → **Run anyway**;
+on Linux, `chmod +x`.
+
+Only a tagged release build offers to update itself. A build from main
+(`<sha>-dev`) says it's a dev build and doesn't offer the latest release, which
+would usually be older.
+
+Password logins need nothing extra installed. When `sshpass` (or `plink` on
+Windows) isn't on `PATH`, the flasher hands the password to the system `ssh`
+as its own `SSH_ASKPASS` helper.
+
+## Discovery
+
+The list fills in two passes. The first is an SDDP search plus the ARP table
+as it stands, which takes about two seconds. The second pings every host on
+the local /24s so quieter units show up in the ARP table, then repeats the
+search. Each unit gets an SSH probe as soon as it appears, and a unit can be
+picked before the second pass finishes.
 
 Installed units carry their version in `/etc/openhc-release`, stamped at build
 time, so the flasher can tell whether a box is up to date against the latest
