@@ -1,4 +1,4 @@
-From f1848a9fd39ebc040879dbf5ca142dd806ff8915 Mon Sep 17 00:00:00 2001
+From ffc2a5f0116f3bec00501843d3a2f7ef50f4ab81 Mon Sep 17 00:00:00 2001
 From: Joseph Telaak <joseph@telaak.dev>
 Date: Mon, 16 Nov 2026 14:57:51 -0500
 Subject: [PATCH] e1000: attach a CE4100 PHY through phylink
@@ -49,7 +49,7 @@ index d01944eda1a1..9d98051a80a6 100644
  	struct phylink_config phylink_config;
  	/* phylink's link state vs. MAC resets and TX enable */
 diff --git a/drivers/net/ethernet/intel/e1000/e1000_hw.c b/drivers/net/ethernet/intel/e1000/e1000_hw.c
-index f367b87938f1..20130d576d40 100644
+index f367b87938f1..1842fec4f16c 100644
 --- a/drivers/net/ethernet/intel/e1000/e1000_hw.c
 +++ b/drivers/net/ethernet/intel/e1000/e1000_hw.c
 @@ -6,6 +6,7 @@
@@ -93,8 +93,8 @@ index f367b87938f1..20130d576d40 100644
 +	if (reg > MAX_PHY_REG_ADDRESS)
 +		return -EINVAL;
 +
-+	ret = e1000_ce4100_mdio_cmd(hw, ((u32)reg << E1000_MDIC_REG_SHIFT) |
-+				    ((u32)addr << E1000_MDIC_PHY_SHIFT) |
++	ret = e1000_ce4100_mdio_cmd(hw, FIELD_PREP(E1000_MDIC_REG_MASK, reg) |
++				    FIELD_PREP(E1000_MDIC_PHY_MASK, addr) |
 +				    INTEL_CE_GBE_MDIC_OP_READ);
 +	if (ret)
 +		return ret;
@@ -120,9 +120,9 @@ index f367b87938f1..20130d576d40 100644
 +	if (reg > MAX_PHY_REG_ADDRESS)
 +		return -EINVAL;
 +
-+	return e1000_ce4100_mdio_cmd(hw, val |
-+				     ((u32)reg << E1000_MDIC_REG_SHIFT) |
-+				     ((u32)addr << E1000_MDIC_PHY_SHIFT) |
++	return e1000_ce4100_mdio_cmd(hw, FIELD_PREP(E1000_MDIC_DATA_MASK, val) |
++				     FIELD_PREP(E1000_MDIC_REG_MASK, reg) |
++				     FIELD_PREP(E1000_MDIC_PHY_MASK, addr) |
 +				     INTEL_CE_GBE_MDIC_OP_WRITE);
 +}
 +

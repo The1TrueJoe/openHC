@@ -1,4 +1,4 @@
-From 1282aebb2e29d7ed8952d05bdcd0a71175097ba0 Mon Sep 17 00:00:00 2001
+From 7ec11ada386bb622f83b55028d427b91b5f98f31 Mon Sep 17 00:00:00 2001
 From: Joseph Telaak <joseph@telaak.dev>
 Date: Mon, 16 Nov 2026 06:13:45 -0500
 Subject: [PATCH] e1000: disable EEE on a CE4100 PHY under phylink
