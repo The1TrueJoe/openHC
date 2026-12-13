@@ -61,6 +61,20 @@ impl std::fmt::Display for SshError {
 
 impl std::error::Error for SshError {}
 
+/// Carries the password to the askpass child; set only on the ssh command.
+const ASKPASS_ENV: &str = "OHC_ASKPASS_PASSWORD";
+
+/// Call first thing in `main`. When ssh runs this program as its askpass
+/// helper, print the password and exit; otherwise return.
+pub fn askpass_hook() {
+    if let Ok(pw) = std::env::var(ASKPASS_ENV) {
+        if std::env::var_os("SSH_ASKPASS").is_some() {
+            println!("{pw}");
+            std::process::exit(0);
+        }
+    }
+}
+
 /// A reachable, authenticated box.
 #[derive(Clone)]
 pub struct Ssh {
@@ -95,13 +109,25 @@ impl Ssh {
                     c.args(["-ssh", "-batch", "-no-antispoof", "-pw", pw, "-l", &self.user, &self.host]);
                     return Ok(c);
                 }
-                return Err(SshError::NoSshpass);
             }
-            if which("sshpass").is_none() {
-                return Err(SshError::NoSshpass);
+            if !cfg!(windows) && which("sshpass").is_some() {
+                c = Command::new("sshpass");
+                c.arg("-p").arg(pw).arg("ssh");
+            } else {
+                // Neither installed: system ssh asks this program for the
+                // password (see `askpass_hook`), so nothing extra is needed.
+                let me = std::env::current_exe().map_err(|_| SshError::NoSshpass)?;
+                c = Command::new("ssh");
+                c.env("SSH_ASKPASS", me)
+                    .env("SSH_ASKPASS_REQUIRE", "force")
+                    .env(ASKPASS_ENV, pw)
+                    .args(["-o", "NumberOfPasswordPrompts=1"]);
+                // OpenSSH before 8.4 ignores SSH_ASKPASS_REQUIRE and uses
+                // askpass only with no tty and a DISPLAY.
+                if std::env::var_os("DISPLAY").is_none() {
+                    c.env("DISPLAY", ":0");
+                }
             }
-            c = Command::new("sshpass");
-            c.arg("-p").arg(pw).arg("ssh");
         } else {
             c = Command::new("ssh");
         }

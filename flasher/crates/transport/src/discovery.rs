@@ -302,6 +302,20 @@ pub fn discover_all(do_sweep: bool) -> Vec<Found> {
         );
     }
 
+    // Liveness pings for ARP-only Control4 entries, all at once: one second
+    // each, in series, was most of a scan's wait.
+    let live: std::collections::BTreeSet<String> = arp
+        .iter()
+        .filter(|(ip, mac)| !by_ip.contains_key(*ip) && C4_OUI.iter().any(|o| mac.starts_with(o)))
+        .map(|(ip, _)| {
+            let ip = ip.clone();
+            thread::spawn(move || alive(&ip).then_some(ip))
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .filter_map(|h| h.join().ok().flatten())
+        .collect();
+
     for (ip, mac) in arp {
         let is_c4 = C4_OUI.iter().any(|o| mac.starts_with(o));
         match by_ip.get_mut(&ip) {
@@ -322,7 +336,7 @@ pub fn discover_all(do_sweep: bool) -> Vec<Found> {
             // reads as "the box did not come back" and has cost real power
             // cycles. SDDP responders are exempt because answering SDDP is
             // itself proof of life.
-            None if is_c4 && alive(&ip) => {
+            None if is_c4 && live.contains(&ip) => {
                 by_ip.insert(
                     ip.clone(),
                     Found { ip, mac: Some(mac), via: vec!["arp".into()], ..Default::default() },

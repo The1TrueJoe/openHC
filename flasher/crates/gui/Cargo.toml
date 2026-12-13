@@ -30,5 +30,7 @@ self-replace = "1"
 winresource = "0.1"
 
 [dev-dependencies]
+egui_kittest = { version = "0.36", features = ["wgpu"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 # The render smoke test builds a fake GitHub release from JSON.
 serde_json = { workspace = true }

@@ -43,13 +43,19 @@ on models older than the HC-250 (HC-200, HC-300, HC-500, HC-1000).
 You need the controller on your network and a Mac, Windows or Linux computer
 on the same network. No serial cable, and the lid stays on.
 
-1. Download **ohc-flasher** for your computer from the
-   [latest release](https://github.com/The1TrueJoe/openHC/releases) (until the
-   first release, from **dev (rolling)** on the same page). On macOS and Linux
-   it also needs `sshpass` (`brew install sshpass`, or your distribution's
-   package).
-2. Open it. It scans your network and lists the Control4 controllers it finds.
-   Pick yours.
+1. Download the flasher for your computer from the
+   [latest release](https://github.com/The1TrueJoe/openHC/releases/latest):
+
+   | Computer | File | First time you open it |
+   |---|---|---|
+   | macOS | `ohc-flasher-…-macos.zip` | Unzip, then right-click **openHC Flasher** → **Open**. If macOS still blocks it: System Settings → Privacy & Security → **Open Anyway**. Allow it to find devices on your local network. |
+   | Windows | `ohc-flasher-…-windows.exe` | SmartScreen: **More info** → **Run anyway**. |
+   | Linux | `ohc-flasher-…-linux` | `chmod +x` it, then run it. |
+
+   The flasher isn't signed by Apple or Microsoft, which is why those prompts
+   appear. Nothing else needs installing.
+2. Open it. It lists the Control4 controllers on your network within a few
+   seconds. Pick yours.
 3. It checks which model it is and what it runs now.
 4. Choose what it should run (the table above). The flasher downloads it.
 5. Press **Install**. The controller restarts on its own, once or twice, over a

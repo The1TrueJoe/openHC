@@ -2,7 +2,7 @@
 //!
 //! Two tools in one window. By default it is a four-step wizard for someone who
 //! has never opened a terminal: find the controller, check what it is, pick the
-//! release, install. Flip **Details** and the same window becomes the debug
+//! release, install. Flip **Advanced** and the same window becomes the debug
 //! tool — the raw evidence the board was identified from, the exact flash
 //! offsets that will be written, why the other install methods were rejected,
 //! and every event the engine emits including the sub-lines the wizard hides.
@@ -17,6 +17,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+mod theme;
 
 use eframe::egui::{self, Color32, RichText};
 use ohc_flash_core::board::Running;
@@ -39,9 +41,8 @@ const VERSION: &str = match option_env!("OHC_VERSION") {
 /// progress bar for it rather than an indeterminate spinner.
 const REBOOT_WAIT: u64 = 300;
 
-const OK: Color32 = Color32::from_rgb(0x2e, 0xa0, 0x43);
-const BAD: Color32 = Color32::from_rgb(0xd2, 0x3f, 0x31);
-const WARN: Color32 = Color32::from_rgb(0xc9, 0x7c, 0x10);
+/// Where the docs explain going back to Control4, linked from the first screen.
+const RECOVERY_URL: &str = "https://the1truejoe.github.io/openHC/shared/recovery/";
 
 /// The window/taskbar icon, drawn in code so the binary stays a single file with
 /// no image assets to decode. A rounded square in the openHC green with a white
@@ -102,10 +103,11 @@ fn app_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
+    ohc_flash_transport::askpass_hook();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([760.0, 600.0])
-            .with_min_inner_size([620.0, 460.0])
+            .with_inner_size([960.0, 660.0])
+            .with_min_inner_size([780.0, 540.0])
             .with_title("openHC Flasher")
             .with_icon(app_icon()),
         ..Default::default()
@@ -113,7 +115,10 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "openHC Flasher",
         options,
-        Box::new(|_cc| Ok(Box::<App>::default())),
+        Box::new(|cc| {
+            theme::install(&cc.egui_ctx);
+            Ok(Box::<App>::default())
+        }),
     )
 }
 
@@ -184,31 +189,6 @@ struct Unit {
 }
 
 impl Unit {
-    /// What this unit is running, in plain language.
-    fn firmware(&self) -> String {
-        if !self.probed {
-            return "checking…".into();
-        }
-        match self.running {
-            // The version is the thing an installer actually wants to see: it
-            // says which Control4 OS this is, and therefore whether a default
-            // root password exists at all.
-            Some(r) => match &self.version {
-                Some(v) => format!("{} {v}", running_text(r)),
-                None => running_text(r).to_string(),
-            },
-            // No login. Say what the unit announced rather than "unknown" — on
-            // OS 3.1+ there is no password to be had, so this is not a step on
-            // the way to knowing more, it is as much as there is.
-            None if self.sddp_model.is_some() => format!(
-                "{} — announced over SDDP; no login (OS 3.1+ has no root password)",
-                self.sddp_model.clone().unwrap_or_default()
-            ),
-            None if self.sddp => "Control4 controller — no login yet".into(),
-            None => self.note.clone().unwrap_or_else(|| "unknown".into()),
-        }
-    }
-
     /// The best name we have: what the unit calls itself over SDDP, else its
     /// hostname from a login, else nothing.
     fn display_name(&self) -> String {
@@ -247,7 +227,12 @@ struct Shared {
     busy: Option<String>,
     log: Vec<(Lvl, String)>,
     found: Vec<Unit>,
+    /// The quick pass has reported.
     scanned: bool,
+    /// A scan (quick pass, sweep or probes) is still running.
+    scanning: bool,
+    /// Bumped per scan, so a stale scan thread drops its results.
+    scan_gen: u64,
     conn: Option<Conn>,
     connect_error: Option<String>,
     rel: Option<Arc<Release>>,
@@ -362,6 +347,15 @@ impl Step {
             Step::Install => "Install",
         }
     }
+
+    fn hint(self) -> &'static str {
+        match self {
+            Step::Find => "Pick your controller",
+            Step::Check => "See what it is",
+            Step::Images => "What it should run",
+            Step::Install => "Put it on",
+        }
+    }
 }
 
 struct App {
@@ -377,6 +371,10 @@ struct App {
     /// Set when the user overrides an ambiguous or wrong identification.
     forced: Option<&'static Board>,
     details: bool,
+    /// The log drawer, off until asked for.
+    show_log: bool,
+    /// The sidebar logo, uploaded on first use.
+    logo: Option<egui::TextureHandle>,
     self_install: bool,
     /// What goes on the box. Nothing until the user picks.
     with: Option<Install>,
@@ -403,6 +401,8 @@ impl Default for App {
             images: default_images_dir(),
             forced: None,
             details: false,
+            show_log: false,
+            logo: None,
             self_install: false,
             with: None,
             zigbee: Zigbee::Openhc,
@@ -453,187 +453,227 @@ impl App {
         let shared = Arc::clone(&self.shared);
         let sh = &mut *shared.lock().unwrap();
 
-        // Start scanning the moment the window opens. The first screen has one
-        // action on it and no information the user could use to decide against
-        // it, so making them click is a step that exists only to be taken.
-        // Guarded by a flag rather than "is the list empty", which would restart
-        // the scan every frame on a network with nothing on it.
+        // The first screen has one action, so take it: scan on the first frame.
         if !self.auto_scanned {
             self.auto_scanned = true;
             self.scan(sh, &shared);
         }
 
-        // Repaint while work is in flight; otherwise egui sleeps until input and
-        // the log (or a background fetch) would sit frozen.
-        if sh.busy.is_some() || !sh.checked_latest {
+        // Repaint while work is in flight; otherwise egui sleeps until input.
+        if sh.busy.is_some() || sh.scanning || !sh.checked_latest {
             ctx.request_repaint_after(Duration::from_millis(150));
         }
 
         self.ensure_latest(sh, &shared);
         self.take_dropped_release(&ctx, sh, &shared);
 
-        // A release image finished downloading off-thread: open it now, on the
-        // UI thread, the same way a dropped file is handled.
+        // A release image finished downloading off-thread: open it here.
         if let Some(path) = sh.downloaded_image.take() {
             self.images = path.display().to_string();
             self.step = Step::Images;
             self.load_release(sh, &shared);
         }
 
-        egui::Panel::top("head").show(ui, |ui| {
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.heading("openHC Flasher");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.checkbox(&mut self.details, "Details")
-                        .on_hover_text("Show raw evidence, flash offsets and the full engine log");
-                    if self.details {
-                        ui.label(RichText::new(format!("v{VERSION}")).weak().size(11.0));
-                    }
-                });
-            });
+        let p = theme::pal(ui);
 
-            // A newer flasher on the releases page — offer the one-click update.
-            let newer = sh
-                .latest
-                .as_ref()
-                .filter(|r| r.flasher_asset().is_some())
-                .filter(|r| updates::differs_from_release(VERSION, &r.tag_name))
-                .map(|r| r.tag_name.clone());
-            if let Some(tag) = newer {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(format!("Flasher update available: {tag}")).color(WARN));
-                    if ui
-                        .add_enabled(sh.busy.is_none(), egui::Button::new("Update now"))
-                        .clicked()
-                    {
-                        self.update_flasher(sh, &shared);
-                    }
-                });
-            }
-            if let Some(msg) = sh.notice.clone() {
-                ui.label(RichText::new(msg).color(OK));
-            }
+        egui::Panel::left("side")
+            .exact_size(212.0)
+            .resizable(false)
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(p.side).inner_margin(egui::Margin::symmetric(18, 20)))
+            .show(ui, |ui| self.sidebar(ui, sh));
 
-            // The "it is your turn" banner. Deliberately the loudest thing on
-            // screen: the install genuinely cannot proceed until someone walks
-            // over and holds a button, and the previous build gave no hint of
-            // that at all -- it simply appeared to hang.
-            if let Some((title, instruction)) = sh.awaiting.clone() {
-                ui.add_space(6.0);
-                egui::Frame::group(ui.style())
-                    .fill(ui.visuals().extreme_bg_color)
-                    .stroke(egui::Stroke::new(2.0, WARN))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(
-                                RichText::new(format!("ACTION NEEDED — {title}"))
-                                    .color(WARN)
-                                    .strong()
-                                    .size(15.0),
-                            );
-                        });
-                        ui.add_space(4.0);
-                        for line in instruction.lines() {
-                            ui.label(RichText::new(line).size(13.0));
-                        }
-                        ui.add_space(2.0);
-                        ui.label(
-                            RichText::new("the log below updates as the box responds")
-                                .weak()
-                                .size(11.0),
-                        );
-                    });
-                ui.add_space(4.0);
-            }
+        egui::Panel::bottom("foot")
+            .show_separator_line(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(p.bg)
+                    .stroke(egui::Stroke::new(1.0, p.line))
+                    .inner_margin(egui::Margin::symmetric(28, 12)),
+            )
+            .show(ui, |ui| self.nav(ui, sh, &shared));
 
-            ui.add_space(2.0);
-            self.stepper(ui);
-            ui.add_space(6.0);
-        });
-
-        egui::Panel::bottom("foot").show(ui, |ui| {
-            ui.add_space(6.0);
-            self.nav(ui, sh, &shared);
-            ui.add_space(6.0);
-        });
-
-        // The log is the monitor half of the tool: always up during and after an
-        // install, and on demand elsewhere.
-        if self.details || sh.phase.is_some() {
+        if self.show_log {
             egui::Panel::bottom("log")
                 .resizable(true)
-                .default_size(170.0)
+                .default_size(190.0)
+                .frame(egui::Frame::new().fill(p.field).inner_margin(egui::Margin::symmetric(20, 10)))
                 .show(ui, |ui| self.log_panel(ui, sh));
         }
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| match self.step {
-                Step::Find => self.step_find(ui, sh, &shared),
-                Step::Check => self.step_check(ui, sh, &shared),
-                Step::Images => self.step_images(ui, sh, &shared),
-                Step::Install => self.step_install(ui, sh, &shared),
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(p.bg).inner_margin(egui::Margin { left: 32, right: 0, top: 26, bottom: 8 }))
+            .show(ui, |ui| {
+                // The right margin lives inside the scroll area, so the
+                // scrollbar sits at the window edge and cards stop short of it.
+                egui::Frame::new().inner_margin(egui::Margin { right: 32, ..Default::default() }).show(ui, |ui| {
+                    self.banners(ui, sh, &shared);
+                });
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    egui::Frame::new().inner_margin(egui::Margin { right: 32, ..Default::default() }).show(ui, |ui| {
+                    ui.set_max_width(ui.available_width().min(760.0));
+                    match self.step {
+                        Step::Find => self.step_find(ui, sh, &shared),
+                        Step::Check => self.step_check(ui, sh, &shared),
+                        Step::Images => self.step_images(ui, sh, &shared),
+                        Step::Install => self.step_install(ui, sh, &shared),
+                    }
+                    ui.add_space(16.0);
+                    });
+                });
             });
-        });
     }
 }
 
 // ------------------------------------------------------------------- chrome
 
 impl App {
-    fn stepper(&self, ui: &mut egui::Ui) {
+    fn sidebar(&mut self, ui: &mut egui::Ui, sh: &Shared) {
+        let p = theme::pal(ui);
         ui.horizontal(|ui| {
-            for (i, s) in Step::ALL.iter().enumerate() {
-                if i > 0 {
-                    ui.label(RichText::new("›").weak());
-                }
-                let t = RichText::new(format!("{}. {}", i + 1, s.title()));
-                ui.label(if *s == self.step { t.strong() } else { t.weak() });
-            }
+            let tex = self.logo.get_or_insert_with(|| {
+                let icon = app_icon();
+                let img = egui::ColorImage::from_rgba_unmultiplied(
+                    [icon.width as usize, icon.height as usize],
+                    &icon.rgba,
+                );
+                ui.ctx().load_texture("logo", img, egui::TextureOptions::LINEAR)
+            });
+            ui.add(egui::Image::new((tex.id(), egui::vec2(34.0, 34.0))));
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                ui.label(RichText::new("openHC").strong().size(16.0));
+                ui.label(RichText::new("Flasher").color(p.dim).size(12.0));
+            });
+        });
+        ui.add_space(28.0);
+
+        let cur = Step::ALL.iter().position(|s| *s == self.step).unwrap_or(0);
+        let done_all = sh.phase == Some(Phase::Done);
+        for (i, s) in Step::ALL.iter().enumerate() {
+            let done = i < cur || done_all;
+            let here = i == cur && !done_all;
+            ui.horizontal(|ui| {
+                let (fill, fg, glyph) = if done {
+                    (p.accent, p.on_accent, "✔".to_string())
+                } else if here {
+                    (p.text, p.bg, (i + 1).to_string())
+                } else {
+                    (theme::alpha(p.dim, 0.18), p.dim, (i + 1).to_string())
+                };
+                theme::dot(ui, &glyph, fill, fg, 24.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let t = RichText::new(s.title()).size(14.0);
+                    ui.label(if here { t.strong() } else if done { t } else { t.color(p.dim) });
+                    ui.label(RichText::new(s.hint()).size(11.5).color(p.faint));
+                });
+            });
+            ui.add_space(12.0);
+        }
+
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            let (label, tone) = if is_release_build(VERSION) {
+                (VERSION.to_string(), p.dim)
+            } else {
+                (format!("dev build · {VERSION}"), p.warn)
+            };
+            theme::chip(ui, label, tone)
+                .on_hover_text("This flasher's version. Release builds update themselves from GitHub.");
+            ui.add_space(6.0);
+            ui.checkbox(&mut self.details, "Advanced")
+                .on_hover_text("Show raw evidence, flash offsets, other boards and debug lines");
+            ui.checkbox(&mut self.show_log, "Show log");
         });
     }
 
+    /// Notices above the page: a flasher update, a result, and the loud
+    /// "your turn" banner the install blocks on.
+    fn banners(&mut self, ui: &mut egui::Ui, sh: &mut Shared, shared: &Arc<Mutex<Shared>>) {
+        let p = theme::pal(ui);
+        let newer = sh
+            .latest
+            .as_ref()
+            .filter(|_| is_release_build(VERSION))
+            .filter(|r| r.flasher_asset().is_some())
+            .filter(|r| updates::differs_from_release(VERSION, &r.tag_name))
+            .map(|r| r.tag_name.clone());
+        if let Some(tag) = newer {
+            theme::banner(ui, p.accent, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("A new flasher is out: {tag}")).strong());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if theme::primary(ui, sh.busy.is_none(), "Update").clicked() {
+                            self.update_flasher(sh, shared);
+                        }
+                    });
+                });
+            });
+            ui.add_space(10.0);
+        }
+        if let Some(msg) = sh.notice.clone() {
+            theme::banner(ui, p.accent, |ui| ui.label(msg));
+            ui.add_space(10.0);
+        }
+        // Loudest thing on screen: the install cannot go on until someone
+        // walks over to the hardware.
+        if let Some((title, instruction)) = sh.awaiting.clone() {
+            theme::banner(ui, p.warn, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new(format!("Your turn: {title}")).strong().size(16.0).color(p.warn));
+                });
+                ui.add_space(4.0);
+                for line in instruction.lines() {
+                    ui.label(line);
+                }
+                ui.label(RichText::new("This updates on its own as the controller responds.").size(12.0).color(p.dim));
+            });
+            ui.add_space(10.0);
+        }
+    }
+
     fn nav(&mut self, ui: &mut egui::Ui, sh: &mut Shared, shared: &Arc<Mutex<Shared>>) {
+        let p = theme::pal(ui);
         let blocked = self.blocker(sh);
+        let installing = sh.phase.is_some();
         ui.horizontal(|ui| {
-            let back_ok = self.step != Step::Find && sh.busy.is_none();
-            if ui.add_enabled(back_ok, egui::Button::new("Back")).clicked() {
+            let back_ok = sh.busy.is_none();
+            if self.step != Step::Find && !installing && theme::secondary(ui, back_ok, "Back").clicked() {
                 self.step = match self.step {
                     Step::Find | Step::Check => Step::Find,
                     Step::Images => Step::Check,
                     Step::Install => Step::Images,
                 };
             }
-
-            let next_ok = self.step != Step::Install && blocked.is_none() && sh.busy.is_none();
-            if ui.add_enabled(next_ok, egui::Button::new("Next")).clicked() {
-                match self.step {
-                    Step::Find => {
-                        self.step = Step::Check;
-                        self.connect(sh, shared);
-                    }
-                    Step::Check => self.step = Step::Images,
-                    Step::Images => self.step = Step::Install,
-                    Step::Install => {}
-                }
-            }
-
-            // Say *why* the button is dead. A greyed-out Next with no reason is
-            // where a non-technical user gives up.
-            if let Some(why) = blocked {
-                if sh.busy.is_none() {
-                    ui.label(RichText::new(why).weak());
-                }
-            }
             if let Some(what) = &sh.busy {
                 ui.spinner();
-                ui.label(RichText::new(what.clone()).weak());
+                ui.label(RichText::new(what.clone()).color(p.dim));
+            } else if let Some(why) = &blocked {
+                // Say why Continue is dead; a grey button with no reason is
+                // where a newcomer gives up.
+                ui.label(RichText::new(why.clone()).color(p.dim));
+            }
+            if self.step != Step::Install {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let ok = blocked.is_none() && sh.busy.is_none();
+                    if theme::primary(ui, ok, "Continue").clicked() {
+                        match self.step {
+                            Step::Find => {
+                                self.step = Step::Check;
+                                self.connect(sh, shared);
+                            }
+                            Step::Check => self.step = Step::Images,
+                            Step::Images => self.step = Step::Install,
+                            Step::Install => {}
+                        }
+                    }
+                });
             }
         });
     }
 
-    /// Why `Next` is unavailable, or `None` when the step is satisfied.
+    /// Why `Continue` is unavailable, or `None` when the step is satisfied.
     fn blocker(&self, sh: &Shared) -> Option<String> {
         gate(
             self.step,
@@ -646,19 +686,15 @@ impl App {
     }
 
     fn log_panel(&mut self, ui: &mut egui::Ui, sh: &mut Shared) {
-        ui.add_space(4.0);
+        let p = theme::pal(ui);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Log").strong());
+            theme::caption(ui, "Log");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Copy").clicked() {
-                    let text: String = sh
-                        .log
-                        .iter()
-                        .map(|(_, t)| format!("{t}\n"))
-                        .collect();
+                if ui.small_button("Copy").clicked() {
+                    let text: String = sh.log.iter().map(|(_, t)| format!("{t}\n")).collect();
                     ui.ctx().copy_text(text);
                 }
-                if ui.button("Clear").clicked() {
+                if ui.small_button("Clear").clicked() {
                     sh.log.clear();
                 }
             });
@@ -667,41 +703,28 @@ impl App {
             .auto_shrink([false, false])
             .stick_to_bottom(true)
             .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
                 for (lvl, text) in &sh.log {
-                    // Detail and net lines are the debug half — noise for the wizard.
+                    // Detail and net lines are the debug half, shown with Advanced.
                     if matches!(lvl, Lvl::Detail | Lvl::Net) && !self.details {
                         continue;
                     }
-                    let t = RichText::new(text).monospace().size(11.0);
+                    let t = RichText::new(text).monospace();
                     ui.label(match lvl {
-                        Lvl::Step => t,
-                        Lvl::Detail => t.weak(),
-                        Lvl::Warn => t.color(WARN),
-                        // Console evidence during a wait: present so the user
-                        // can see lines arriving, small so it does not compete
-                        // with the steps.
-                        Lvl::Observed => t.weak().size(11.0),
-                        // Commands we send: monospace and plain, so they read
-                        // as "what the tool typed", distinct from the box's echo.
-                        Lvl::Shell => t,
-                        // Net server chatter: dim, like the other debug half.
-                        Lvl::Net => t.weak().size(11.0),
-                        Lvl::Resolved => t.color(OK),
+                        Lvl::Step | Lvl::Shell => t,
+                        Lvl::Detail | Lvl::Observed | Lvl::Net => t.color(p.faint),
+                        Lvl::Warn => t.color(p.warn),
+                        Lvl::Resolved => t.color(p.accent),
                     });
                 }
                 if sh.log.is_empty() {
-                    ui.label(RichText::new("nothing yet").weak());
+                    ui.label(RichText::new("Nothing yet.").color(p.faint));
                 }
             });
     }
 
     /// A release folder or zip dropped anywhere on the window.
-    fn take_dropped_release(
-        &mut self,
-        ctx: &egui::Context,
-        sh: &mut Shared,
-        shared: &Arc<Mutex<Shared>>,
-    ) {
+    fn take_dropped_release(&mut self, ctx: &egui::Context, sh: &mut Shared, shared: &Arc<Mutex<Shared>>) {
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         if let Some(path) = dropped.first().map(|f| f.path().to_path_buf()) {
             self.images = path.display().to_string();
@@ -716,26 +739,34 @@ impl App {
 // -------------------------------------------------------------------- the steps
 
 impl App {
-    /// Scan the network and then ask each unit what it is.
-    ///
-    /// Split out of the button handler so the window can start one on its
-    /// first frame — see `render`.
+    /// Find controllers in two passes, like openComposer: SDDP and the ARP
+    /// table first, so the list fills in about two seconds, then a ping sweep
+    /// in the background that adds the quiet ones. Each unit is probed over
+    /// SSH as it appears. Not a `busy` job, so the user can pick and go on
+    /// while the sweep runs.
     fn scan(&mut self, sh: &mut Shared, shared: &Arc<Mutex<Shared>>) {
         sh.found.clear();
         sh.scanned = false;
-        sh.push(Lvl::Step, "scanning the local network for Control4 hardware".into());
+        sh.scanning = true;
+        sh.scan_gen += 1;
+        let gen = sh.scan_gen;
+        sh.push(Lvl::Step, "looking for Control4 hardware on the local network".into());
         let password = self.password.clone();
-        spawn(sh, shared, "Scanning… this takes about half a minute", move |s| {
-            let found = tp::discover(true);
-            {
-                let mut g = s.lock().unwrap();
-                g.push(
-                    Lvl::Step,
-                    format!("found {} unit(s); asking each what it is", found.len()),
-                );
-                g.found = found
-                    .iter()
-                    .map(|f| Unit {
+        let s = Arc::clone(shared);
+        std::thread::spawn(move || {
+            let mut probes = vec![];
+            for deep in [false, true] {
+                let found = tp::discover(deep);
+                let new: Vec<_> = {
+                    let mut g = s.lock().unwrap();
+                    if g.scan_gen != gen {
+                        return; // a newer scan or a reset took over
+                    }
+                    let new: Vec<_> =
+                        found.into_iter().filter(|f| !g.found.iter().any(|u| u.ip == f.ip)).collect();
+                    let pass = if deep { "full sweep" } else { "quick pass" };
+                    g.push(Lvl::Step, format!("{pass}: {} new unit(s)", new.len()));
+                    g.found.extend(new.iter().map(|f| Unit {
                         ip: f.ip.clone(),
                         mac: f.mac.clone(),
                         sddp: f.via.iter().any(|v| v == "sddp"),
@@ -747,198 +778,231 @@ impl App {
                         board: None,
                         probed: false,
                         note: None,
-                    })
-                    .collect();
-                g.scanned = true;
-            }
-            // One probe per unit, in parallel. A unit that refuses every
-            // login burns the full SSH timeout, and one slow box must not
-            // hold up the rest of the list.
-            let probes: Vec<_> = found
-                .into_iter()
-                .map(|f| {
-                    let s = Arc::clone(s);
+                    }));
+                    g.scanned = true;
+                    new
+                };
+                // One probe per unit, in parallel: a box that refuses every
+                // login burns the full SSH timeout.
+                for f in new {
+                    let s = Arc::clone(&s);
                     let pw = extra_passwords(&password);
-                    std::thread::spawn(move || probe_unit(&s, &f.ip, &pw))
-                })
-                .collect();
+                    probes.push(std::thread::spawn(move || probe_unit(&s, &f.ip, &pw)));
+                }
+            }
             for h in probes {
                 let _ = h.join();
+            }
+            let mut g = s.lock().unwrap();
+            if g.scan_gen == gen {
+                g.scanning = false;
             }
         });
     }
 
     fn step_find(&mut self, ui: &mut egui::Ui, sh: &mut Shared, shared: &Arc<Mutex<Shared>>) {
-        ui.heading("Find your controller");
-        ui.label("Plug the controller into the same network as this computer and turn it on.");
-        ui.add_space(10.0);
+        let p = theme::pal(ui);
+        theme::title(
+            ui,
+            "Find your controller",
+            "Plug it into the same network as this computer and turn it on. It shows up here by itself.",
+        );
 
-        if ui
-            .add_enabled(sh.busy.is_none(), egui::Button::new("Scan again"))
-            .clicked()
-        {
-            self.scan(sh, shared);
-        }
+        let scanning = sh.scanning;
+        ui.horizontal(|ui| {
+            theme::caption(ui, if sh.found.is_empty() { "On your network" } else { "Pick the one to install" });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if scanning {
+                    ui.label(RichText::new("Still looking…").size(12.5).color(p.faint));
+                    ui.add_sized([14.0, 14.0], egui::Spinner::new());
+                } else if ui.add_enabled(sh.busy.is_none(), egui::Button::new("⟳  Scan again").small()).clicked() {
+                    self.scan(sh, shared);
+                }
+            });
+        });
+        ui.add_space(2.0);
 
-        ui.add_space(8.0);
         if sh.found.is_empty() {
-            if sh.scanned && sh.busy.is_none() {
-                ui.label(
-                    RichText::new(
-                        "No controllers found. A freshly restored unit can take a minute to \
-                         appear — scan again, or type its address below.",
-                    )
-                    .color(WARN),
-                );
-            }
-        } else {
-            ui.label(RichText::new("Click the controller to install:").strong());
-            ui.add_space(4.0);
-            for u in &sh.found {
-                let mut label = format!("{:<16}{}", u.ip, u.display_name());
-                label.push('\n');
-                label.push_str(&u.firmware());
-                if let Some(b) = u.board {
-                    label.push_str(&format!("  ·  {}", b.desc));
-                }
-                if self.details {
-                    label.push_str(&format!("\n{}", u.mac.clone().unwrap_or_default()));
-                }
-                if ui
-                    .selectable_label(self.host == u.ip, RichText::new(label).monospace().size(12.0))
-                    .clicked()
-                {
-                    self.host = u.ip.clone();
-                }
-                ui.add_space(2.0);
+            if scanning {
+                theme::card(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.vertical(|ui| {
+                            ui.label(RichText::new("Looking for controllers…").strong());
+                            ui.label(RichText::new("This takes about half a minute.").color(p.dim));
+                        });
+                    });
+                });
+            } else if sh.scanned {
+                theme::banner(ui, p.warn, |ui| {
+                    ui.label(RichText::new("No controllers found").strong());
+                    ui.label(
+                        "A controller that was just restored or powered on can take a minute or two to \
+                         appear. Scan again, or enter its address below.",
+                    );
+                });
             }
         }
+
+        let mut pick = None;
+        for u in &sh.found {
+            let (model, variant) = unit_title(u);
+            let r = theme::choice_card(ui, self.host == u.ip, true, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(model).strong().size(16.0));
+                            if let Some(v) = variant {
+                                ui.label(RichText::new(v).color(p.dim));
+                            }
+                        });
+                        let name = u.display_name();
+                        let mut line = u.ip.clone();
+                        if !name.is_empty() {
+                            line = format!("{name}  ·  {line}");
+                        }
+                        if self.details {
+                            if let Some(m) = &u.mac {
+                                line.push_str(&format!("  ·  {m}"));
+                            }
+                        }
+                        ui.label(RichText::new(line).size(12.5).color(p.dim));
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        unit_status(ui, u, p);
+                    });
+                });
+            });
+            if r.clicked() {
+                pick = Some(u.ip.clone());
+            }
+            if r.double_clicked() {
+                pick = Some(u.ip.clone());
+                self.step = Step::Check;
+            }
+            ui.add_space(2.0);
+        }
+        if let Some(ip) = pick {
+            self.host = ip;
+            if self.step == Step::Check {
+                self.connect(sh, shared);
+            }
+        }
+
+        ui.add_space(10.0);
+        let typed = !self.host.is_empty() && !sh.found.iter().any(|u| u.ip == self.host);
+        egui::CollapsingHeader::new(RichText::new("Not listed? Enter its address").color(p.dim))
+            .default_open(typed || (sh.scanned && sh.found.is_empty() && !sh.scanning))
+            .show(ui, |ui| {
+                theme::card(ui, |ui| {
+                    egui::Grid::new("manual").num_columns(2).spacing([14.0, 10.0]).show(ui, |ui| {
+                        ui.label("Address");
+                        ui.add(egui::TextEdit::singleline(&mut self.host).hint_text("192.168.1.50"));
+                        ui.end_row();
+                        ui.label("Password");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.password)
+                                .password(true)
+                                .hint_text("blank for a factory controller"),
+                        );
+                        ui.end_row();
+                    });
+                    ui.label(
+                        RichText::new(
+                            "A password is only needed if a dealer changed the controller's root password. \
+                             Control4 OS 3.1 and later have none: add an SSH user in Composer's Network Tools.",
+                        )
+                        .size(12.0)
+                        .color(p.dim),
+                    );
+                });
+            });
 
         ui.add_space(14.0);
-        ui.horizontal(|ui| {
-            ui.label("Address:");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.host)
-                    .hint_text("192.168.1.50")
-                    .desired_width(200.0),
-            );
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Every install can be undone.").size(12.5).color(p.dim));
+            ui.hyperlink_to(RichText::new("How to go back to Control4").size(12.5), RECOVERY_URL);
         });
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.label("Password:");
-            ui.add(
-                egui::TextEdit::singleline(&mut self.password)
-                    .password(true)
-                    .hint_text("leave blank for a factory controller")
-                    .desired_width(240.0),
-            );
-        });
-        ui.label(
-            RichText::new(
-                "Only needed if a dealer changed the controller's root password, or a factory \
-                 unit no longer accepts the default one.",
-            )
-            .weak()
-            .size(11.0),
-        );
     }
 
     fn step_check(&mut self, ui: &mut egui::Ui, sh: &mut Shared, shared: &Arc<Mutex<Shared>>) {
-        ui.heading("What is this controller?");
-        ui.add_space(8.0);
+        let p = theme::pal(ui);
+        theme::title(ui, "Check the controller", "What it is, and exactly what installing will do to it.");
 
         if let Some(err) = &sh.connect_error {
-            ui.label(RichText::new(err.clone()).color(BAD));
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.label("Password:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.password)
-                        .password(true)
-                        .desired_width(240.0),
-                );
-                if ui
-                    .add_enabled(sh.busy.is_none(), egui::Button::new("Try again"))
-                    .clicked()
-                {
-                    self.connect(sh, shared);
-                }
+            theme::banner(ui, p.bad, |ui| {
+                ui.label(RichText::new("Could not log in").strong().color(p.bad));
+                ui.label(err.clone());
+            });
+            ui.add_space(10.0);
+            theme::card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Password");
+                    ui.add(egui::TextEdit::singleline(&mut self.password).password(true));
+                    if theme::primary(ui, sh.busy.is_none(), "Try again").clicked() {
+                        self.connect(sh, shared);
+                    }
+                });
             });
             return;
         }
         let Some(conn) = &sh.conn else {
-            if sh.busy.is_none() {
-                if ui.button("Connect").clicked() {
-                    self.connect(sh, shared);
-                }
-            }
+            theme::card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if sh.busy.is_some() {
+                        ui.spinner();
+                        ui.label(format!("Connecting to {}…", self.host.trim()));
+                    } else if theme::primary(ui, true, "Connect").clicked() {
+                        self.connect(sh, shared);
+                    }
+                });
+            });
             return;
         };
 
         let board = self.board(sh);
         let installed = conn.installed_version.clone();
         let latest_tag = sh.latest.as_ref().map(|r| r.tag_name.clone());
-        egui::Grid::new("id")
-            .num_columns(2)
-            .spacing([16.0, 6.0])
-            .show(ui, |ui| {
-                ui.label(RichText::new("Address").weak());
-                ui.monospace(&conn.host);
-                ui.end_row();
 
-                ui.label(RichText::new("Model").weak());
-                match board {
-                    Some(b) => {
-                        ui.label(RichText::new(b.desc).strong());
-                    }
-                    None => {
-                        ui.label(RichText::new("could not be identified").color(BAD));
-                    }
+        theme::card(ui, |ui| {
+            match board {
+                Some(b) => {
+                    let (model, variant) = split_desc(b.desc);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(model).strong().size(20.0));
+                        if let Some(v) = variant {
+                            ui.label(RichText::new(v).color(p.dim));
+                        }
+                    });
                 }
-                ui.end_row();
-
-                ui.label(RichText::new("Running").weak());
-                ui.label(running_text(conn.id.running));
-                ui.end_row();
-
-                // The Control4 OS version, for a unit that is still on stock.
-                // It decides whether a default root password exists at all
-                // (removed in 3.1.0), so it is the single most useful fact on
-                // this screen for anyone who cannot log in.
-                if conn.id.running != Running::Openhc {
-                    if let Some(v) = &conn.id.version {
-                        ui.label(RichText::new("Control4 OS").weak());
-                        ui.monospace(v);
-                        ui.end_row();
-                    }
+                None => {
+                    ui.label(RichText::new("Unidentified controller").strong().size(20.0).color(p.bad));
                 }
-                if let Some(v) = &installed {
-                    ui.label(RichText::new("openHC version").weak());
-                    ui.monospace(v);
-                    ui.end_row();
-                }
-                if let Some(t) = &latest_tag {
-                    ui.label(RichText::new("Latest release").weak());
-                    ui.monospace(t);
-                    ui.end_row();
-                }
-            });
-
-        // Tell the user, in plain terms, whether this box is current.
-        if let (Some(inst), Some(tag)) = (&installed, &latest_tag) {
-            ui.add_space(6.0);
-            if updates::differs_from_release(inst, tag) {
-                ui.label(
-                    RichText::new(format!(
-                        "This controller is not on the latest openHC release ({tag}). \
-                         Installing below updates it."
-                    ))
-                    .color(WARN),
-                );
-            } else {
-                ui.label(RichText::new("Running the latest openHC release.").color(OK));
             }
-        }
+            // One pill: the version it runs, else what it runs.
+            let (text, tone) = match (conn.id.running, &installed, &conn.id.version) {
+                (Running::Openhc, Some(v), _) => (format!("openHC {v}"), p.accent),
+                (Running::Openhc, None, _) => ("openHC".to_string(), p.accent),
+                (Running::Stock, _, Some(v)) => (format!("Control4 OS {v}"), p.dim),
+                (r, _, _) => (running_text(r).to_string(), p.dim),
+            };
+            theme::chip(ui, text, tone);
+            ui.add_space(6.0);
+            let mut rows = vec![("Address", conn.host.clone())];
+            if let Some(t) = &latest_tag {
+                rows.push(("Latest openHC", t.clone()));
+            }
+            theme::kv(ui, "id", &rows);
+            if let (Some(inst), Some(tag)) = (&installed, &latest_tag) {
+                ui.add_space(4.0);
+                if updates::differs_from_release(inst, tag) {
+                    ui.label(RichText::new(format!("Not on the latest release. Installing updates it to {tag}.")).color(p.warn));
+                } else {
+                    ui.label(RichText::new("✔ Already on the latest release.").color(p.accent));
+                }
+            }
+        });
 
         // A board the table doesn't know: offer a prefilled issue, never send one.
         if let Some(u) = &conn.id.unknown {
@@ -949,67 +1013,59 @@ impl App {
                 .and_then(|f| f.sddp_model.clone())
                 .or_else(|| conn.id.raw.iter().find(|(k, _)| k == "name").map(|(_, v)| v.trim().to_string()));
             ui.add_space(10.0);
-            ui.label(
-                RichText::new(format!(
-                    "Unknown board: {}. The flasher's table doesn't have it yet.",
-                    u.describe()
-                ))
-                .color(WARN),
-            );
-            ui.hyperlink_to(
-                "Report it on GitHub (opens a prefilled issue; nothing is sent until you submit it)",
-                board::unknown_board_issue_url(u, model.as_deref(), VERSION),
-            );
+            theme::banner(ui, p.warn, |ui| {
+                ui.label(RichText::new("This board isn't in the flasher's table yet").strong());
+                ui.label(u.describe());
+                ui.hyperlink_to(
+                    "Report it on GitHub (opens a prefilled issue; nothing is sent until you submit it)",
+                    board::unknown_board_issue_url(u, model.as_deref(), VERSION),
+                );
+            });
         }
 
-        // An uncertain identification is the one thing that must never be
-        // papered over: the wrong image on the wrong board costs a recovery.
-        if !conn.id.certain() && self.forced.is_none() {
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new(
-                    "This model could not be pinned down from the controller alone. \
-                     Choose it below — check the label on the underside of the unit.",
-                )
-                .color(WARN),
-            );
-        }
-
-        ui.add_space(10.0);
+        // An uncertain identification is never papered over: the wrong image
+        // on the wrong board costs a recovery.
         let choices: Vec<&'static Board> = if self.details || !conn.id.certain() {
-            if conn.id.candidates.len() > 1 {
-                conn.id.candidates.clone()
-            } else {
-                board::BOARDS.iter().collect()
-            }
+            if conn.id.candidates.len() > 1 { conn.id.candidates.clone() } else { board::BOARDS.iter().collect() }
         } else {
             vec![]
         };
         if !choices.is_empty() {
-            ui.horizontal(|ui| {
-                ui.label("Model:");
-                let current = board.map(|b| b.name).unwrap_or("choose…");
-                egui::ComboBox::from_id_salt("board")
-                    .selected_text(current)
-                    .width(320.0)
-                    .show_ui(ui, |ui| {
-                        for b in choices {
+            ui.add_space(10.0);
+            let unsure = !conn.id.certain() && self.forced.is_none();
+            let body = |ui: &mut egui::Ui, this: &mut App| {
+                if unsure {
+                    ui.label(RichText::new("Which model is it?").strong());
+                    ui.label("The controller doesn't say for certain. Check the label on its underside.");
+                    ui.add_space(4.0);
+                }
+                ui.horizontal(|ui| {
+                    ui.label("Model");
+                    let current = board.map(|b| b.desc).unwrap_or("Choose…");
+                    egui::ComboBox::from_id_salt("board").selected_text(current).width(340.0).show_ui(ui, |ui| {
+                        for b in choices.iter().copied() {
                             let sel = board.is_some_and(|c| c.name == b.name);
-                            if ui.selectable_label(sel, format!("{}  —  {}", b.name, b.desc)).clicked() {
-                                self.forced = Some(b);
+                            if ui.selectable_label(sel, format!("{}  ·  {}", b.desc, b.name)).clicked() {
+                                this.forced = Some(b);
                             }
                         }
                     });
-                if self.forced.is_some() && ui.button("Reset").clicked() {
-                    self.forced = None;
-                }
-            });
+                    if this.forced.is_some() && ui.small_button("Reset").clicked() {
+                        this.forced = None;
+                    }
+                });
+            };
+            if unsure {
+                theme::banner(ui, p.warn, |ui| body(ui, self));
+            } else {
+                theme::card(ui, |ui| body(ui, self));
+            }
         }
 
         let Some(b) = board else { return };
 
-        // Identity for method choice: an override replaces what was detected,
-        // but the *running* state still comes from the box.
+        // An override replaces what was detected; the running state still
+        // comes from the box.
         let id = Identity {
             board: Some(b),
             candidates: vec![b],
@@ -1021,78 +1077,79 @@ impl App {
         };
         let (chosen, rejected) = method::choose(&id, None);
 
-        ui.add_space(12.0);
+        ui.add_space(10.0);
         match chosen {
-            Some(m @ (Method::Network | Method::Uboot | Method::Kexec | Method::Grub | Method::Nand | Method::Sd)) => {
+            Some(m @ (Method::Network | Method::Kexec | Method::Grub | Method::Nand | Method::Sd)) => {
                 let plan = method::plan(b, m);
-                // Said before anything else, because on the HC-800 the default
-                // method writes to no partition at all, and that is the single
-                // most reassuring thing anyone reading this screen can be told.
-                if m.writes_nothing() {
-                    ui.label(RichText::new("This writes nothing to the controller.").strong());
-                    ui.add_space(6.0);
-                }
-                ui.label(RichText::new("What the install will do").strong());
-                ui.add_space(4.0);
-                let extra = self.with.map(|i| i.steps(b)).unwrap_or_default();
-                for s in plan.steps.iter().chain(&extra) {
-                    ui.label(format!("• {s}"));
-                }
-                ui.add_space(8.0);
-                ui.label(RichText::new("If you change your mind").strong());
-                ui.label(&plan.reversible);
+                theme::card(ui, |ui| {
+                    if m.writes_nothing() {
+                        theme::chip(ui, "Writes nothing to the controller", p.accent);
+                        ui.add_space(4.0);
+                    }
+                    theme::caption(ui, "What the install does");
+                    let extra = self.with.map(|i| i.steps(b)).unwrap_or_default();
+                    for (n, s) in plan.steps.iter().chain(&extra).enumerate() {
+                        ui.horizontal_top(|ui| {
+                            theme::dot(ui, &(n + 1).to_string(), theme::alpha(p.accent, 0.15), p.accent, 20.0);
+                            ui.add(egui::Label::new(s.as_str()).wrap());
+                        });
+                    }
+                    ui.add_space(8.0);
+                    theme::caption(ui, "If you change your mind");
+                    ui.add(egui::Label::new(RichText::new(&plan.reversible).color(p.dim)).wrap());
+                });
 
                 if self.details {
                     ui.add_space(10.0);
-                    ui.separator();
-                    ui.label(RichText::new("Details").strong());
-                    ui.label(RichText::new("evidence").weak());
-                    for (k, v) in &conn.id.raw {
-                        ui.monospace(format!("  {k} = {}", v.trim()));
-                    }
-                    ui.label(RichText::new("writes").weak());
-                    for w in &plan.writes {
-                        ui.monospace(format!("  {w}"));
-                    }
-                    for (m, why) in &rejected {
-                        ui.label(RichText::new(format!("not {}: {why}", m.name())).weak());
-                    }
-                    ui.add_space(6.0);
-                    ui.checkbox(&mut self.self_install, "One-shot self-install (advanced)")
-                        .on_hover_text(
-                            "Reboots once and lets a tiny on-device installer write p1, instead \
-                             of the two-stage flow. Faster, but a fault leaves a controller that \
-                             is only recoverable over a serial console.",
+                    theme::card(ui, |ui| {
+                        theme::caption(ui, "Advanced");
+                        ui.label(RichText::new("Evidence").color(p.dim));
+                        for (k, v) in &conn.id.raw {
+                            ui.monospace(format!("  {k} = {}", v.trim()));
+                        }
+                        ui.label(RichText::new("Writes").color(p.dim));
+                        for w in &plan.writes {
+                            ui.monospace(format!("  {w}"));
+                        }
+                        for (m, why) in &rejected {
+                            ui.label(RichText::new(format!("not {}: {why}", m.name())).color(p.faint));
+                        }
+                        ui.add_space(6.0);
+                        ui.checkbox(&mut self.self_install, "One-shot self-install").on_hover_text(
+                            "Reboots once and lets a tiny on-device installer write p1, instead of the \
+                             two-stage flow. Faster, but a fault leaves a controller that is only \
+                             recoverable over a serial console.",
                         );
+                    });
                 }
             }
             Some(other) => {
-                ui.label(
-                    RichText::new(format!(
-                        "This controller installs with the {} method, which this app cannot \
-                         drive yet. Use the ohc-flash command line tool.",
+                theme::banner(ui, p.bad, |ui| {
+                    ui.label(format!(
+                        "This controller installs with the {} method, which this app can't drive yet. \
+                         Use the ohc-flash command line tool.",
                         other.name()
-                    ))
-                    .color(BAD),
-                );
+                    ));
+                });
             }
             None => {
-                ui.label(RichText::new("No install method applies to this controller.").color(BAD));
-                for (m, why) in &rejected {
-                    ui.label(RichText::new(format!("not {}: {why}", m.name())).weak());
-                }
+                theme::banner(ui, p.bad, |ui| {
+                    ui.label(RichText::new("No install method applies to this controller.").strong());
+                    for (m, why) in &rejected {
+                        ui.label(RichText::new(format!("not {}: {why}", m.name())).color(p.dim));
+                    }
+                });
             }
         }
     }
 
     fn step_images(&mut self, ui: &mut egui::Ui, sh: &mut Shared, shared: &Arc<Mutex<Shared>>) {
+        let p = theme::pal(ui);
         let Some(b) = self.board(sh) else {
             ui.label("Go back and identify the controller first.");
             return;
         };
-        ui.heading("What should this controller run?");
-        ui.label("The flasher downloads what it needs.");
-        ui.add_space(10.0);
+        theme::title(ui, "What should it run?", "The flasher downloads the right image for this controller.");
 
         for i in Install::ALL.into_iter().filter(|i| i.fits(b)) {
             let rel = if i.image().0 == choice::DEBIAN_REPO { &sh.img_debian } else { &sh.img_openhc };
@@ -1100,154 +1157,146 @@ impl App {
             // image rules a choice out.
             let missing = rel.as_ref().is_some_and(|r| r.image_asset_named(i.image().1, b.name).is_none());
             let usable = self.own_image || !missing;
-            let r = ui.add_enabled(
-                usable && sh.busy.is_none(),
-                egui::RadioButton::new(self.with == Some(i), RichText::new(i.title()).strong()),
-            );
-            if r.clicked() && self.with != Some(i) {
+            let selected = self.with == Some(i);
+            let r = theme::choice_card(ui, selected, usable && sh.busy.is_none(), |ui| {
+                ui.horizontal_top(|ui| {
+                    radio_mark(ui, selected, p);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 3.0;
+                        ui.label(RichText::new(i.title()).strong().size(15.0));
+                        ui.add(egui::Label::new(RichText::new(i.blurb()).color(p.dim)).wrap());
+                        if missing && !self.own_image {
+                            ui.label(RichText::new("No image for this controller has been published yet.").color(p.warn));
+                        }
+                    });
+                });
+            });
+            if r.clicked() && !selected {
                 self.with = Some(i);
                 if !self.own_image && sh.loaded_image != Some(i.image()) {
                     self.download_image(sh, shared, b, i);
                 }
             }
-            ui.indent(i.name(), |ui| {
-                ui.label(RichText::new(i.blurb()).weak());
-                if missing && !self.own_image {
-                    ui.label(RichText::new("No image for this controller has been published yet.").weak());
-                }
-                if i == Install::Control4 && self.with == Some(i) && Zigbee::choosable(b) {
-                    ui.add_space(4.0);
-                    ui.label("Its Zigbee radio:");
-                    ui.radio_value(&mut self.zigbee, Zigbee::Openhc, "openHC Zigbee");
-                    ui.indent("zb-openhc", |ui| {
+            // The Zigbee pick sits under its card, not inside it, so its radio
+            // buttons are not swallowed by the card's own click.
+            if i == Install::Control4 && selected && Zigbee::choosable(b) {
+                ui.indent("zigbee", |ui| {
+                    theme::card(ui, |ui| {
+                        theme::caption(ui, "Its Zigbee radio");
+                        ui.radio_value(&mut self.zigbee, Zigbee::Openhc, "openHC Zigbee");
+                        ui.label(
+                            RichText::new("Standard Zigbee 3.0 devices from any brand, on the box's MQTT.")
+                                .size(12.5)
+                                .color(p.dim),
+                        );
+                        ui.radio_value(&mut self.zigbee, Zigbee::Control4, "Control4 Zigbee (experimental)");
                         ui.label(
                             RichText::new(
-                                "Standard Zigbee 3.0 devices (bulbs, sensors, switches from any brand), \
-                                 on the box's MQTT.",
+                                "The radio becomes a Control4 Zigbee access point. Not working yet: \
+                                 Director does not connect to it.",
                             )
-                            .weak(),
+                            .size(12.5)
+                            .color(p.warn),
                         );
                     });
-                    ui.radio_value(&mut self.zigbee, Zigbee::Control4, "Control4 Zigbee (experimental)");
-                    ui.indent("zb-c4", |ui| {
-                        ui.label(
-                            RichText::new(
-                                "The radio becomes a Control4 Zigbee access point, for Control4's own \
-                                 Zigbee devices. Not working yet: Director does not connect to it.",
-                            )
-                            .color(WARN),
-                        );
-                    });
-                }
-            });
-            ui.add_space(6.0);
+                });
+            }
+            ui.add_space(2.0);
         }
         if sh.img_openhc.is_none() && sh.img_debian.is_none() {
             if let Some(e) = &sh.latest_error {
-                ui.label(RichText::new(format!("GitHub did not answer: {e}")).color(WARN));
+                theme::banner(ui, p.warn, |ui| ui.label(format!("GitHub did not answer: {e}")));
             }
         }
 
-        ui.add_space(6.0);
-        egui::CollapsingHeader::new("Use my own image (a folder or .zip)")
-            .default_open(self.own_image)
-            .show(ui, |ui| {
-                ui.label(RichText::new("A build of your own, or a zip you downloaded. You can also drag one onto this window.").weak());
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    let edited = ui
-                        .add(
-                            egui::TextEdit::singleline(&mut self.images)
-                                .hint_text("folder or .zip")
-                                .desired_width(380.0),
-                        )
-                        .lost_focus();
-                    if ui.button("Browse…").clicked() {
-                        if let Some(p) = rfd::FileDialog::new()
-                            .add_filter("openHC release", &["zip"])
-                            .pick_file()
-                            .or_else(|| rfd::FileDialog::new().pick_folder())
-                        {
-                            self.images = p.display().to_string();
-                            self.own_image = true;
-                            self.load_release(sh, shared);
-                        }
-                    }
-                    if ui.button("Folder…").clicked() {
-                        if let Some(p) = rfd::FileDialog::new().pick_folder() {
-                            self.images = p.display().to_string();
-                            self.own_image = true;
-                            self.load_release(sh, shared);
-                        }
-                    }
-                    if edited && !self.images.trim().is_empty() {
-                        self.own_image = true;
-                        self.load_release(sh, shared);
+        // Where the image stands.
+        ui.add_space(8.0);
+        if let Some(err) = &sh.rel_error {
+            theme::banner(ui, p.bad, |ui| ui.label(err.clone()));
+        } else if let Some(info) = &sh.rel_info {
+            if info.problems.is_empty() {
+                // The "spare" figure is room under CEFDK's copy window, which
+                // only the EA family has.
+                let msg = if info.hc800 {
+                    format!("Image ready  ·  kernel {}", fmt_bytes(info.kernel_len))
+                } else {
+                    let head = image::headroom(info.kernel_len);
+                    format!(
+                        "Image ready  ·  kernel {} ({} spare)",
+                        fmt_bytes(info.kernel_len),
+                        fmt_bytes(head.max(0) as u64)
+                    )
+                };
+                ui.label(RichText::new(format!("✔  {msg}")).color(p.accent));
+            } else {
+                theme::banner(ui, p.bad, |ui| {
+                    ui.label(RichText::new("This image can't be installed").strong());
+                    for pr in &info.problems {
+                        ui.label(pr);
                     }
                 });
+            }
+            // The one-shot path needs two extra files; say so now, not halfway.
+            if self.self_install {
+                for need in ["boot-init.cpio.gz", "rootfs.ext2.gz"] {
+                    if !info.names.iter().any(|n| n == need) {
+                        ui.label(RichText::new(format!("Self-install needs {need}, not in this image")).color(p.bad));
+                    }
+                }
+            }
+            if self.details {
+                ui.add_space(6.0);
+                theme::card(ui, |ui| {
+                    theme::caption(ui, "Image contents");
+                    ui.monospace(&info.source);
+                    for n in &info.names {
+                        ui.monospace(format!("  {n}"));
+                    }
+                });
+            }
+        } else if sh.busy.is_some() && self.with.is_some() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(RichText::new("Getting the image…").color(p.dim));
             });
+        }
 
         ui.add_space(12.0);
-        if let Some(err) = &sh.rel_error {
-            ui.label(RichText::new(format!("✗ {err}")).color(BAD));
-            return;
-        }
-        let Some(info) = &sh.rel_info else {
-            if sh.busy.is_none() && !self.images.trim().is_empty() {
-                if ui.button("Check this release").clicked() {
-                    self.load_release(sh, shared);
-                }
-            }
-            return;
-        };
-
-        if info.problems.is_empty() {
-            // The "spare" figure is the room left under CEFDK's copy window, and
-            // that window only exists on the EA family. The HC-800 boots from
-            // GRUB with no such limit, so quoting a headroom there is noise at
-            // best and a scary negative number at worst.
-            let msg = if info.hc800 {
-                format!("✓ Ready — kernel {}, initramfs present", fmt_bytes(info.kernel_len))
-            } else {
-                let head = image::headroom(info.kernel_len);
-                format!(
-                    "✓ Ready — kernel {} ({} spare), root filesystem present",
-                    fmt_bytes(info.kernel_len),
-                    fmt_bytes(head.max(0) as u64),
-                )
-            };
-            ui.label(RichText::new(msg).color(OK));
-        } else {
-            for p in &info.problems {
-                ui.label(RichText::new(format!("✗ {p}")).color(BAD));
-            }
-        }
-
-        // The advanced one-shot path needs two extra artefacts; say so here
-        // rather than failing halfway through an install.
-        if self.self_install {
-            for need in ["boot-init.cpio.gz", "rootfs.ext2.gz"] {
-                if !info.names.iter().any(|n| n == need) {
-                    ui.label(
-                        RichText::new(format!("✗ self-install needs {need}, not in this release"))
-                            .color(BAD),
-                    );
-                }
-            }
-        }
-
-        if self.details {
-            ui.add_space(10.0);
-            ui.separator();
-            ui.label(RichText::new("Details").strong());
-            ui.monospace(&info.source);
-            for n in &info.names {
-                ui.monospace(format!("  {n}"));
-            }
-        }
+        egui::CollapsingHeader::new(RichText::new("Use my own image").color(p.dim))
+            .default_open(self.own_image)
+            .show(ui, |ui| {
+                theme::card(ui, |ui| {
+                    ui.label(RichText::new("A build of your own or a release zip. You can also drop one onto this window.").color(p.dim));
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        let edited = ui
+                            .add(egui::TextEdit::singleline(&mut self.images).hint_text("folder or .zip").desired_width(330.0))
+                            .lost_focus();
+                        if ui.button("Choose zip…").clicked() {
+                            if let Some(pth) = rfd::FileDialog::new().add_filter("openHC release", &["zip"]).pick_file() {
+                                self.images = pth.display().to_string();
+                                self.own_image = true;
+                                self.load_release(sh, shared);
+                            }
+                        }
+                        if ui.button("Folder…").clicked() {
+                            if let Some(pth) = rfd::FileDialog::new().pick_folder() {
+                                self.images = pth.display().to_string();
+                                self.own_image = true;
+                                self.load_release(sh, shared);
+                            }
+                        }
+                        if edited && !self.images.trim().is_empty() {
+                            self.own_image = true;
+                            self.load_release(sh, shared);
+                        }
+                    });
+                });
+            });
     }
 
     fn step_install(&mut self, ui: &mut egui::Ui, sh: &mut Shared, shared: &Arc<Mutex<Shared>>) {
+        let p = theme::pal(ui);
         let Some(b) = self.board(sh) else {
             ui.label("Go back and identify the controller first.");
             return;
@@ -1255,258 +1304,348 @@ impl App {
 
         match sh.phase {
             None => {
-                ui.heading("Ready to install");
-                ui.add_space(8.0);
-                egui::Grid::new("summary")
-                    .num_columns(2)
-                    .spacing([16.0, 6.0])
-                    .show(ui, |ui| {
-                        ui.label(RichText::new("Controller").weak());
-                        ui.label(RichText::new(b.desc).strong());
-                        ui.end_row();
-                        ui.label(RichText::new("Address").weak());
-                        ui.monospace(&self.host);
-                        ui.end_row();
-                        ui.label(RichText::new("Installing").weak());
-                        let with = self.with.map(Install::title).unwrap_or("(nothing chosen)");
-                        let zb = match self.zigbee {
-                            Zigbee::Control4 if self.with == Some(Install::Control4) && Zigbee::choosable(b) => {
-                                ", Control4 Zigbee"
-                            }
-                            _ => "",
-                        };
-                        ui.label(RichText::new(format!("{with}{zb}")).strong());
-                        ui.end_row();
-                        ui.label(RichText::new("Image").weak());
-                        ui.monospace(&self.images);
-                        ui.end_row();
-                    });
-                ui.add_space(12.0);
-                ui.label(
-                    "This takes a few minutes and the controller restarts on its own. \
-                     Leave it powered and on the network until this window says it is done.",
-                );
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(
-                        method_for(b).map(|m| method::plan(b, m).reversible).unwrap_or_default(),
-                    )
-                    .weak(),
-                );
-                ui.add_space(14.0);
-                if ui
-                    .add_enabled(
-                        sh.busy.is_none(),
-                        egui::Button::new(RichText::new("Install openHC").strong()),
-                    )
-                    .clicked()
-                {
+                theme::title(ui, "Ready to install", "Check this over, then start. You can't go back once it begins.");
+                theme::card(ui, |ui| {
+                    let with = self.with.map(Install::title).unwrap_or("(nothing chosen)");
+                    let zb = match self.zigbee {
+                        Zigbee::Control4 if self.with == Some(Install::Control4) && Zigbee::choosable(b) => ", Control4 Zigbee",
+                        _ => "",
+                    };
+                    let image = if self.own_image {
+                        self.images.clone()
+                    } else {
+                        sh.loaded_image
+                            .and_then(|(repo, _)| if repo == choice::DEBIAN_REPO { sh.img_debian.as_ref() } else { sh.img_openhc.as_ref() })
+                            .map(|r| release_label(&r.tag_name))
+                            .unwrap_or_else(|| self.images.clone())
+                    };
+                    theme::kv(
+                        ui,
+                        "summary",
+                        &[
+                            ("Controller", b.desc.to_string()),
+                            ("Address", self.host.clone()),
+                            ("Installing", format!("{with}{zb}")),
+                            ("Image", image),
+                        ],
+                    );
+                });
+                ui.add_space(10.0);
+                theme::banner(ui, p.accent, |ui| {
+                    ui.label(RichText::new("Takes a few minutes").strong());
+                    ui.label(
+                        "The controller restarts on its own along the way. Keep it powered and on the \
+                         network until this window says it's done.",
+                    );
+                    let rev = method_for(b).map(|m| method::plan(b, m).reversible).unwrap_or_default();
+                    if !rev.is_empty() {
+                        ui.add(egui::Label::new(RichText::new(rev).size(12.5).color(p.dim)).wrap());
+                    }
+                });
+                ui.add_space(16.0);
+                if theme::primary(ui, sh.busy.is_none(), "Install openHC").clicked() {
                     self.start_install(sh, shared, false);
                 }
             }
-            Some(Phase::Done) if sh.control4_driver.is_some() => {
-                let driver = sh.control4_driver.clone().unwrap_or_default();
-                let on_box = control4::runs_on_box(b);
-                ui.heading(RichText::new("Done").color(OK));
-                ui.add_space(8.0);
-                ui.label("openHC is installed and it is a Control4 controller again. In Composer Pro:");
-                ui.add_space(6.0);
-                let add = format!("Driver → Add Driver… and pick {}.", driver.display());
-                let steps: [String; 3] = if on_box {
-                    [
-                        add,
-                        "Add the openHC box from the discovered devices. It brings its own address.".into(),
-                        "Bind HDMI to the TV's input, and the relays, contacts, IR and serial it has.".into(),
-                    ]
-                } else {
-                    [
-                        add,
-                        "On the Network tab, identify its openHC Controller connection with the box's \
-                         address (Find it again here if a reboot changed it)."
-                            .into(),
-                        "Bind the relays, contacts, IR and serial it has.".into(),
-                    ]
-                };
-                for (n, step) in steps
-                .iter()
-                .enumerate()
-                {
-                    ui.label(format!("{}. {step}", n + 1));
-                }
-                ui.add_space(4.0);
-                ui.label(
-                    RichText::new(if on_box {
-                        "The room's C4 button then opens the navigator on that TV. The driver's \
-                         Documentation tab shows the box's own dashboard."
-                    } else {
-                        "The driver's Documentation tab shows the box's own dashboard."
-                    })
-                    .weak(),
-                );
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Show the driver").clicked() {
-                        reveal(driver.parent().unwrap_or(&driver));
-                    }
-                    if ui.add_enabled(sh.busy.is_none(), egui::Button::new("Install another")).clicked() {
-                        self.reset(sh);
-                    }
-                });
-            }
-            Some(Phase::Done) if matches!(self.with, Some(Install::HomeAssistant | Install::MusicAssistant)) => {
-                ui.heading(RichText::new("Done").color(OK));
-                ui.add_space(8.0);
-                if let Some(e) = &sh.addon_error {
-                    ui.label(
-                        RichText::new(format!(
-                            "openHC (with Debian) is installed, but adding the apps did not finish: {e}. \
-                             The guide below shows how to add them by hand."
-                        ))
-                        .color(WARN),
-                    );
-                    ui.add_space(6.0);
-                }
-                ui.label(
-                    "The apps are on the box. On their first start they download and install \
-                     themselves, which takes a while on this hardware.",
-                );
-                ui.add_space(6.0);
-                let ha = self.with == Some(Install::HomeAssistant);
-                let mut steps = vec![format!(
-                    "openHC's own page is up in about a minute: http://{}/ (its address may change \
-                     on reboot; Find it again below).",
-                    self.host
-                )];
-                if ha {
-                    steps.push(format!(
-                        "Home Assistant: http://{}:8123 in 20–40 minutes. Create your account, then add \
-                         the MQTT integration (broker 127.0.0.1) to get the box's IO, Zigbee and Bluetooth.",
-                        self.host
-                    ));
-                }
-                steps.push(format!(
-                    "Music Assistant: http://{}:8095. Create its admin account within 15 minutes of it \
-                     starting; the box's outputs are its squeezelite players.",
-                    self.host
-                ));
-                for (n, step) in steps.iter().enumerate() {
-                    ui.label(format!("{}. {step}", n + 1));
-                }
-                ui.add_space(4.0);
-                ui.hyperlink_to(
-                    "The full guide",
-                    format!("https://github.com/{}/blob/main/docs/install.md", choice::HA_REPO),
-                );
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(sh.busy.is_none(), egui::Button::new("Find it again")).clicked() {
-                        self.reset(sh);
-                    }
-                });
-            }
             Some(Phase::Done) => {
-                ui.heading(RichText::new("Done").color(OK));
-                ui.add_space(8.0);
-                if let Some(e) = &sh.control4_error {
-                    ui.label(RichText::new(format!("openHC is in, but the Control4 setup did not finish: {e}")).color(WARN));
-                    ui.add_space(6.0);
+                done_header(ui, p, "Done", p.accent, "✔");
+                if sh.control4_driver.is_some() {
+                    self.done_control4(ui, sh, b, p);
+                } else if matches!(self.with, Some(Install::HomeAssistant | Install::MusicAssistant)) {
+                    self.done_assistants(ui, sh, p);
+                } else {
+                    if let Some(e) = &sh.control4_error {
+                        theme::banner(ui, p.warn, |ui| {
+                            ui.label(format!("openHC is in, but the Control4 setup did not finish: {e}"))
+                        });
+                        ui.add_space(8.0);
+                    }
+                    theme::card(ui, |ui| {
+                        ui.label("openHC is installed and the controller is restarting. Give it about a minute.");
+                        ui.add_space(4.0);
+                        // It takes a NEW DHCP lease on reboot: reopening the old
+                        // address is how a good install looks like a failure.
+                        ui.label(
+                            RichText::new(
+                                "Its address may change when it restarts. Find it again rather than reusing \
+                                 the old one, then open its web page in a browser to manage it.",
+                            )
+                            .color(p.dim),
+                        );
+                    });
+                    ui.add_space(12.0);
+                    if theme::primary(ui, sh.busy.is_none(), "Find it again").clicked() {
+                        self.reset(sh);
+                    }
                 }
-                ui.label(
-                    "openHC is installed and the controller is restarting. Give it about a \
-                     minute to come up.",
-                );
-                ui.add_space(6.0);
-                // The single most useful thing to say here, learned the hard
-                // way: the controller takes a NEW DHCP lease when it reboots, so
-                // its address usually changes. Telling someone to reopen the old
-                // one is how a good install looks like a failure. Point them at
-                // finding it afresh and at the on-device dashboard.
-                ui.label(
-                    RichText::new(
-                        "Its address may change on reboot — find it again below rather than \
-                         reusing the old one. Once it is up, open its web dashboard in a browser \
-                         to manage it.",
-                    )
-                    .weak(),
-                );
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(sh.busy.is_none(), egui::Button::new("Find it again"))
-                        .clicked()
-                    {
-                        // Straight back to a fresh scan — the loop a user
-                        // actually wants after an install, not a blank Find
-                        // screen they have to re-drive.
-                        self.reset(sh);
-                    }
-                    if ui.button("Install another").clicked() {
-                        self.reset(sh);
-                    }
-                });
             }
             Some(Phase::Failed) => {
-                ui.heading(RichText::new("Install failed").color(BAD));
-                ui.add_space(8.0);
+                done_header(ui, p, "Install didn't finish", p.bad, "✖");
                 if let Some(e) = &sh.error {
-                    ui.label(RichText::new(e.clone()).color(BAD));
+                    theme::banner(ui, p.bad, |ui| {
+                        ui.add(egui::Label::new(e.clone()).wrap());
+                    });
                 }
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    // Stage 1 already landed, so the controller is sitting in
-                    // RAM waiting for its root filesystem. Offer exactly that
-                    // rather than restarting a flow that would redo the kernel.
-                    if sh.stage1_done
-                        && ui
-                            .add_enabled(sh.busy.is_none(), egui::Button::new("Finish install"))
-                            .clicked()
-                    {
+                    // Stage 1 landed: the controller waits in RAM for its root
+                    // filesystem, so offer exactly that.
+                    if sh.stage1_done && theme::primary(ui, sh.busy.is_none(), "Finish install").clicked() {
                         self.start_install(sh, shared, true);
                     }
-                    if ui
-                        .add_enabled(sh.busy.is_none(), egui::Button::new("Start over"))
-                        .clicked()
-                    {
+                    if theme::secondary(ui, sh.busy.is_none(), "Start over").clicked() {
                         self.reset(sh);
+                    }
+                    if !self.show_log && ui.button("Show log").clicked() {
+                        self.show_log = true;
                     }
                 });
             }
             Some(phase) => {
-                ui.heading("Installing");
+                theme::title(ui, "Installing", "Keep the controller powered and connected.");
+                theme::card(ui, |ui| {
+                    let phases = self.timeline(b);
+                    let at = phases.iter().position(|(ph, _)| *ph == phase).unwrap_or(0);
+                    for (n, (ph, label)) in phases.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            if n < at {
+                                theme::dot(ui, "✔", p.accent, p.on_accent, 22.0);
+                                ui.label(*label);
+                            } else if n == at {
+                                ui.add_sized([22.0, 22.0], egui::Spinner::new());
+                                ui.label(RichText::new(*label).strong());
+                            } else {
+                                theme::dot(ui, &(n + 1).to_string(), theme::alpha(p.dim, 0.18), p.dim, 22.0);
+                                ui.label(RichText::new(*label).color(p.dim));
+                            }
+                        });
+                        if *ph == phase {
+                            let frac = (phase == Phase::Restarting)
+                                .then(|| {
+                                    sh.wait.map(|(start, end)| {
+                                        let total = end.duration_since(start).as_secs_f32().max(1.0);
+                                        (start.elapsed().as_secs_f32() / total).clamp(0.0, 1.0)
+                                    })
+                                })
+                                .flatten();
+                            ui.indent("bar", |ui| {
+                                let w = ui.available_width().min(480.0);
+                                theme::progress(ui, frac, w);
+                                if let Some(f) = frac {
+                                    ui.label(RichText::new(format!("{:.0}%", f * 100.0)).size(12.0).color(p.faint));
+                                }
+                                if let Some((_, text)) = sh.log.iter().rev().find(|(l, _)| *l == Lvl::Step) {
+                                    ui.label(RichText::new(text).size(12.5).color(p.dim));
+                                }
+                            });
+                        }
+                    }
+                });
                 ui.add_space(10.0);
-                let (label, frac) = match phase {
-                    Phase::Writing => ("Writing openHC to the controller", None),
-                    Phase::Restarting => (
-                        "The controller is restarting",
-                        sh.wait.map(|(start, end)| {
-                            let total = end.duration_since(start).as_secs_f32().max(1.0);
-                            (start.elapsed().as_secs_f32() / total).clamp(0.0, 1.0)
-                        }),
-                    ),
-                    Phase::Finishing => ("Writing the system files", None),
-                    Phase::Control4 => ("Setting it up for Control4", None),
-                    Phase::Addon => ("Adding Home Assistant and Music Assistant", None),
-                    _ => unreachable!(),
-                };
-                ui.label(RichText::new(label).strong());
-                ui.add_space(6.0);
-                match frac {
-                    Some(f) => {
-                        ui.add(egui::ProgressBar::new(f).show_percentage());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("⚠  Don't unplug the controller.").color(p.warn));
+                    if !self.show_log && ui.small_button("Show log").clicked() {
+                        self.show_log = true;
                     }
-                    None => {
-                        ui.add(egui::ProgressBar::new(0.0).animate(true).text("working"));
-                    }
-                }
-                ui.add_space(8.0);
-                if let Some((_, text)) = sh.log.iter().rev().find(|(l, _)| *l == Lvl::Step) {
-                    ui.label(RichText::new(text).weak());
-                }
-                ui.add_space(8.0);
-                ui.label(RichText::new("Do not unplug the controller.").color(WARN));
+                });
             }
         }
     }
+
+    /// The phases this install will go through, for the progress list.
+    fn timeline(&self, b: &'static Board) -> Vec<(Phase, &'static str)> {
+        let mut v = vec![(Phase::Writing, "Writing openHC to the controller")];
+        if method_for(b) == Some(Method::Network) && !self.self_install {
+            v.push((Phase::Restarting, "Waiting for it to restart"));
+            v.push((Phase::Finishing, "Writing the system files"));
+        }
+        match self.with {
+            Some(Install::Control4) => v.push((Phase::Control4, "Setting it up for Control4")),
+            Some(i) if i.addon().is_some() => v.push((Phase::Addon, "Adding Home Assistant and Music Assistant")),
+            _ => {}
+        }
+        v
+    }
+
+    fn done_control4(&mut self, ui: &mut egui::Ui, sh: &mut Shared, b: &'static Board, p: theme::Pal) {
+        let driver = sh.control4_driver.clone().unwrap_or_default();
+        let on_box = control4::runs_on_box(b);
+        theme::card(ui, |ui| {
+            ui.label("openHC is installed and it's a Control4 controller again. In Composer Pro:");
+            ui.add_space(4.0);
+            let add = format!("Driver → Add Driver… and pick {}.", driver.display());
+            let steps: [String; 3] = if on_box {
+                [
+                    add,
+                    "Add the openHC box from the discovered devices. It brings its own address.".into(),
+                    "Bind HDMI to the TV's input, and the relays, contacts, IR and serial it has.".into(),
+                ]
+            } else {
+                [
+                    add,
+                    "On the Network tab, identify its openHC Controller connection with the box's address \
+                     (find it again here if a restart changed it)."
+                        .into(),
+                    "Bind the relays, contacts, IR and serial it has.".into(),
+                ]
+            };
+            numbered(ui, p, &steps);
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(if on_box {
+                    "The room's C4 button then opens the navigator on that TV. The driver's Documentation tab \
+                     shows the box's own dashboard."
+                } else {
+                    "The driver's Documentation tab shows the box's own dashboard."
+                })
+                .color(p.dim),
+            );
+        });
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            if theme::primary(ui, true, "Show the driver").clicked() {
+                reveal(driver.parent().unwrap_or(&driver));
+            }
+            if theme::secondary(ui, sh.busy.is_none(), "Install another").clicked() {
+                self.reset(sh);
+            }
+        });
+    }
+
+    fn done_assistants(&mut self, ui: &mut egui::Ui, sh: &mut Shared, p: theme::Pal) {
+        if let Some(e) = &sh.addon_error {
+            theme::banner(ui, p.warn, |ui| {
+                ui.label(format!(
+                    "openHC (with Debian) is installed, but adding the apps did not finish: {e}. The guide \
+                     below shows how to add them by hand."
+                ))
+            });
+            ui.add_space(8.0);
+        }
+        theme::card(ui, |ui| {
+            ui.label(
+                "The apps are on the box. On their first start they download and install themselves, which \
+                 takes a while on this hardware.",
+            );
+            ui.add_space(4.0);
+            let ha = self.with == Some(Install::HomeAssistant);
+            let mut steps = vec![format!(
+                "openHC's own page is up in about a minute: http://{}/ (its address may change on restart).",
+                self.host
+            )];
+            if ha {
+                steps.push(format!(
+                    "Home Assistant: http://{}:8123 in 20–40 minutes. Create your account, then add the MQTT \
+                     integration (broker 127.0.0.1) to get the box's IO, Zigbee and Bluetooth.",
+                    self.host
+                ));
+            }
+            steps.push(format!(
+                "Music Assistant: http://{}:8095. Create its admin account within 15 minutes of it starting; \
+                 the box's outputs are its squeezelite players.",
+                self.host
+            ));
+            numbered(ui, p, &steps);
+            ui.add_space(4.0);
+            ui.hyperlink_to("The full guide", format!("https://github.com/{}/blob/main/docs/install.md", choice::HA_REPO));
+        });
+        ui.add_space(12.0);
+        if theme::primary(ui, sh.busy.is_none(), "Find it again").clicked() {
+            self.reset(sh);
+        }
+    }
+}
+
+/// The big result line on the Done and Failed screens.
+fn done_header(ui: &mut egui::Ui, p: theme::Pal, text: &str, tone: Color32, glyph: &str) {
+    ui.horizontal(|ui| {
+        theme::dot(ui, glyph, tone, p.on_accent, 34.0);
+        ui.label(RichText::new(text).heading().strong());
+    });
+    ui.add_space(12.0);
+}
+
+fn numbered(ui: &mut egui::Ui, p: theme::Pal, steps: &[String]) {
+    for (n, s) in steps.iter().enumerate() {
+        ui.horizontal_top(|ui| {
+            theme::dot(ui, &(n + 1).to_string(), theme::alpha(p.accent, 0.15), p.accent, 20.0);
+            ui.add(egui::Label::new(s.as_str()).wrap());
+        });
+    }
+}
+
+/// A radio circle drawn by hand, for choice cards.
+fn radio_mark(ui: &mut egui::Ui, on: bool, p: theme::Pal) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+    let c = rect.center();
+    let line = if on { p.accent } else { p.faint };
+    ui.painter().circle_stroke(c, 8.0, egui::Stroke::new(1.5, line));
+    if on {
+        ui.painter().circle_filled(c, 4.5, p.accent);
+    }
+}
+
+/// "EA3 (switch, PoE)" -> ("EA3", Some("switch, PoE")).
+fn split_desc(desc: &str) -> (String, Option<String>) {
+    match desc.split_once(" (") {
+        Some((m, rest)) => (m.to_string(), Some(rest.trim_end_matches(')').to_string())),
+        None => (desc.to_string(), None),
+    }
+}
+
+/// A found unit's headline: the identified board, else what it announced.
+fn unit_title(u: &Unit) -> (String, Option<String>) {
+    if let Some(b) = u.board {
+        return split_desc(b.desc);
+    }
+    match &u.sddp_model {
+        Some(m) => (m.clone(), None),
+        None if u.sddp => ("Control4 controller".into(), None),
+        None => ("Unknown device".into(), None),
+    }
+}
+
+/// The status chip on a found unit's card.
+fn unit_status(ui: &mut egui::Ui, u: &Unit, p: theme::Pal) {
+    if !u.probed {
+        ui.label(RichText::new("checking…").size(12.0).color(p.faint));
+        ui.add_sized([14.0, 14.0], egui::Spinner::new());
+        return;
+    }
+    match u.running {
+        Some(Running::Openhc) => {
+            let v = u.version.clone().map(|v| format!("openHC {v}")).unwrap_or_else(|| "openHC".into());
+            theme::chip(ui, v, p.accent);
+        }
+        Some(Running::Stock) => {
+            let v = u.version.clone().map(|v| format!("Control4 OS {v}")).unwrap_or_else(|| "Control4".into());
+            theme::chip(ui, v, p.dim);
+        }
+        Some(r) => {
+            theme::chip(ui, running_text(r), p.dim);
+        }
+        // No login: on OS 3.1+ there is no root password, so this is as much
+        // as can be known without one.
+        None if u.sddp => {
+            theme::chip(ui, "needs an SSH login", p.warn)
+                .on_hover_text("Control4 OS 3.1 and later have no root password. Add an SSH user in Composer's Network Tools.");
+        }
+        None => {
+            theme::chip(ui, u.note.clone().unwrap_or_else(|| "could not log in".into()), p.faint);
+        }
+    }
+}
+
+/// A release tag as a person reads it.
+fn release_label(tag: &str) -> String {
+    if tag == "dev" { "latest development build".into() } else { format!("openHC {tag}") }
+}
+
+/// A tagged release build (`v1.2.0`), as opposed to a main build or a local one.
+/// Only release builds offer to update themselves: a dev build is usually
+/// newer than the latest release, and "updating" it would go backwards.
+fn is_release_build(v: &str) -> bool {
+    v.starts_with('v') && !v.ends_with("-dev") && !v.ends_with("-local")
 }
 
 // ------------------------------------------------------------------- the jobs
@@ -1790,6 +1929,7 @@ impl App {
         sh.conn = None;
         sh.found.clear();
         sh.scanned = false;
+        sh.scanning = false;
         sh.log.clear();
         self.forced = None;
         self.step = Step::Find;
@@ -2131,6 +2271,15 @@ mod tests {
     }
 
     #[test]
+    fn only_release_builds_offer_updates() {
+        assert!(is_release_build("v0.1.0"));
+        assert!(!is_release_build("abc1234-dev"));
+        assert!(!is_release_build("0.1.0-local"));
+        assert_eq!(split_desc("EA3 (switch, PoE)"), ("EA3".into(), Some("switch, PoE".into())));
+        assert_eq!(split_desc("CA-1"), ("CA-1".into(), None));
+    }
+
+    #[test]
     fn extra_passwords_treats_blank_as_none() {
         assert!(extra_passwords("   ").is_empty());
         assert_eq!(extra_passwords("  hunter2 "), vec!["hunter2".to_string()]);
@@ -2237,5 +2386,123 @@ mod tests {
         pass(&mut app);
         app.shared.lock().unwrap().addon_error = Some("no network".into());
         pass(&mut app);
+    }
+
+    /// Every main screen rendered to PNG, light and dark, for eyeballing a
+    /// layout change without hardware. Needs a GPU, so not run by default:
+    /// `OHC_SNAP_DIR=/tmp/snaps cargo test -p ohc-flash-gui -- --ignored snapshots`
+    #[test]
+    #[ignore]
+    fn snapshots() {
+        let dir = PathBuf::from(std::env::var("OHC_SNAP_DIR").unwrap_or_else(|_| "snapshots".into()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ea3 = board::by_name("ea3-v2").unwrap();
+        type Setup = fn(&mut App);
+        let scenes: Vec<(&str, Setup)> = vec![
+            ("1-find-scanning", |a| a.shared.lock().unwrap().scanning = true),
+            ("2-find", |a| {
+                let ea1 = board::by_name("ea1-v1").unwrap();
+                let mut g = a.shared.lock().unwrap();
+                g.scanned = true;
+                g.scanning = true;
+                g.found = vec![
+                    unit_fixture("10.0.0.106", Some(ea1), Some(Running::Openhc), Some("2a1246f-dev"), "openea1-000FFF1AFCA9"),
+                    unit_fixture("192.168.1.172", Some(board::by_name("ea3-v2").unwrap()), Some(Running::Stock), Some("3.3.3"), "Living-EA3"),
+                    unit_fixture("192.168.1.139", None, None, None, "Front-Garage-EA1"),
+                ];
+                drop(g);
+                a.host = "192.168.1.172".into();
+            }),
+            ("3-check", |a| {
+                a.step = Step::Check;
+            }),
+            ("4-choose", |a| {
+                a.step = Step::Images;
+                a.with = Some(Install::Control4);
+                a.shared.lock().unwrap().rel_info = Some(RelInfo {
+                    source: "x".into(),
+                    kernel_len: 5_882_368,
+                    hc800: false,
+                    problems: vec![],
+                    names: vec![],
+                });
+            }),
+            ("5-ready", |a| a.step = Step::Install),
+            ("6-installing", |a| {
+                a.step = Step::Install;
+                let mut g = a.shared.lock().unwrap();
+                g.phase = Some(Phase::Restarting);
+                g.wait = Some((Instant::now() - Duration::from_secs(90), Instant::now() + Duration::from_secs(210)));
+                g.push(Lvl::Step, "waiting for the controller to restart".into());
+            }),
+            ("7-awaiting", |a| {
+                a.step = Step::Install;
+                let mut g = a.shared.lock().unwrap();
+                g.phase = Some(Phase::Writing);
+                g.awaiting = Some(("Hold the ID button".into(), "Hold the ID button on the front until the light flashes.".into()));
+            }),
+            ("8-done", |a| {
+                a.step = Step::Install;
+                a.with = Some(Install::Openhc);
+                a.shared.lock().unwrap().phase = Some(Phase::Done);
+            }),
+            ("9-failed", |a| {
+                a.step = Step::Install;
+                let mut g = a.shared.lock().unwrap();
+                g.phase = Some(Phase::Failed);
+                g.stage1_done = true;
+                g.error = Some("The controller did not come back within 300 seconds.".into());
+            }),
+        ];
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            for (name, setup) in &scenes {
+                let mut app = App::default();
+                app.auto_scanned = true;
+                {
+                    let mut g = app.shared.lock().unwrap();
+                    g.checked_latest = true;
+                    g.conn = Some(Conn {
+                        host: "192.168.1.172".into(),
+                        ssh: tp::Ssh::new("192.168.1.172", "root", None),
+                        id: Identity { board: Some(ea3), candidates: vec![ea3], running: Running::Stock,
+                            version: Some("3.3.3".into()), raw: vec![], warning: None, unknown: None },
+                        installed_version: None,
+                    });
+                    g.latest = Some(serde_json::from_str(r#"{"tag_name":"v0.2.0","assets":[
+                        {"name":"openhc-ea3-v2-v0.2.0.zip","browser_download_url":"http://x/a","size":1}]}"#).unwrap());
+                    g.img_openhc = g.latest.clone();
+                    g.loaded_image = Some(Install::Control4.image());
+                }
+                app.host = "192.168.1.172".into();
+                setup(&mut app);
+                let mut h = egui_kittest::Harness::builder()
+                    .with_size(egui::vec2(960.0, 660.0))
+                    .with_pixels_per_point(1.5)
+                    .wgpu()
+                    .build_ui_state(|ui, app: &mut App| app.render(ui), app);
+                theme::install(&h.ctx);
+                h.ctx.set_theme(theme);
+                h.run_steps(6);
+                let img = h.render().unwrap();
+                let t = if theme == egui::Theme::Dark { "dark" } else { "light" };
+                img.save(dir.join(format!("{name}-{t}.png"))).unwrap();
+            }
+        }
+    }
+
+    fn unit_fixture(ip: &str, b: Option<&'static Board>, r: Option<Running>, v: Option<&str>, name: &str) -> Unit {
+        Unit {
+            ip: ip.into(),
+            mac: Some("00:0f:ff:12:34:56".into()),
+            sddp: true,
+            hostname: None,
+            running: r,
+            board: b,
+            sddp_name: Some(name.into()),
+            sddp_model: Some(if b.is_none() { "C4-EA1".into() } else { "C4-EA3".into() }),
+            version: v.map(Into::into),
+            probed: true,
+            note: None,
+        }
     }
 }
