@@ -17,12 +17,18 @@ path = "src/main.rs"
 ohc-flash-core = { workspace = true }
 ohc-flash-transport = { workspace = true }
 ohc-flash-engine = { workspace = true }
+# The app's binary is also the CLI (see `cli_args` in main.rs).
+ohc-flash-cli = { workspace = true }
 eframe = "0.36"
 rfd = "0.17"
 # In-place self-update. Windows locks a running .exe against overwrite but
 # allows renaming it, so this crate does the rename-current-aside / move-new-in
 # dance (and the Unix atomic rename-over) correctly — not worth hand-rolling.
 self-replace = "1"
+
+# A CLI run from cmd.exe writes to that console, not to nothing.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [build-dependencies]
 # Embeds icon.ico into the Windows .exe (build.rs). Compiles on any host and

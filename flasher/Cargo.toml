@@ -30,6 +30,7 @@ repository = "https://github.com/The1TrueJoe/openHC"
 ohc-flash-core = { path = "crates/core" }
 ohc-flash-transport = { path = "crates/transport" }
 ohc-flash-engine = { path = "crates/engine" }
+ohc-flash-cli = { path = "crates/cli" }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

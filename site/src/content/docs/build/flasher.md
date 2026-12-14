@@ -61,6 +61,13 @@ needs the [autoscript](/ea/secure-boot/) instead.
 
 ## CLI
 
+The CLI and the app are one binary: run with a command, or under the name
+`ohc-flash`, it is the CLI; run with none, it opens the window. The app's
+**Install command…** links `ohc-flash` into `/opt/homebrew/bin` or
+`/usr/local/bin` on macOS (macOS asks for an administrator password for the
+second) and `~/.local/bin` on Linux. The link follows the app's own updates. A
+standalone `ohc-flash` is still released for headless machines.
+
 ```
 ohc-flash <command>
 
