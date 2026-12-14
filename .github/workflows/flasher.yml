@@ -130,13 +130,21 @@ jobs:
       # people to download `ohc-flash` from a release and run it. Same workspace,
       # same engine; it is a second binary because a GUI cannot be piped into
       # anything.
+      # On macOS the app's binary IS the CLI (it runs a command when given
+      # one), so the standalone file is that same universal binary.
       - name: Build the CLI
         env:
           OHC_VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          cargo build --release -p ohc-flash-cli
+          # The app binary must run a command, not open a window.
+          ./ohc-flasher${{ matrix.ext }} boards
           cli="ohc-flash-${{ steps.ver.outputs.version }}-${{ matrix.name }}${{ matrix.ext }}"
-          cp "target/release/ohc-flash${{ matrix.ext }}" "$cli"
+          if [ "${{ matrix.name }}" = macos ]; then
+            cp ohc-flasher "$cli"
+          else
+            cargo build --release -p ohc-flash-cli
+            cp "target/release/ohc-flash${{ matrix.ext }}" "$cli"
+          fi
           echo "CLI_ASSET=$cli" >> "$GITHUB_ENV"
 
       # macOS ships as a zipped .app bundle: it gives the binary its Finder/Dock
@@ -146,7 +154,7 @@ jobs:
       - name: Package .app (macOS)
         if: matrix.name == 'macos'
         run: |
-          app="ohc-flasher.app"
+          app="openHC Flasher.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp ohc-flasher "$app/Contents/MacOS/ohc-flasher"
           chmod +x "$app/Contents/MacOS/ohc-flasher"

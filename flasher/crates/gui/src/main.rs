@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod cli_link;
 mod theme;
 
 use eframe::egui::{self, Color32, RichText};
@@ -102,8 +103,12 @@ fn app_icon() -> egui::IconData {
     egui::IconData { rgba: px, width: N as u32, height: N as u32 }
 }
 
-fn main() -> eframe::Result {
+fn main() -> std::process::ExitCode {
     ohc_flash_transport::askpass_hook();
+    if let Some(args) = cli_link::cli_args(std::env::args()) {
+        cli_link::attach_console();
+        return ohc_flash_cli::run(args);
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([960.0, 660.0])
@@ -112,14 +117,21 @@ fn main() -> eframe::Result {
             .with_icon(app_icon()),
         ..Default::default()
     };
-    eframe::run_native(
+    let r = eframe::run_native(
         "openHC Flasher",
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);
             Ok(Box::<App>::default())
         }),
-    )
+    );
+    match r {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
 }
 
 // ---------------------------------------------------------------- shared state
@@ -375,6 +387,10 @@ struct App {
     show_log: bool,
     /// The sidebar logo, uploaded on first use.
     logo: Option<egui::TextureHandle>,
+    /// Where the `ohc-flash` link is, once looked up (outer None: not yet).
+    cli_link: Option<Option<PathBuf>>,
+    /// The Install command button was pressed this frame.
+    install_cli: bool,
     self_install: bool,
     /// What goes on the box. Nothing until the user picks.
     with: Option<Install>,
@@ -403,6 +419,8 @@ impl Default for App {
             details: false,
             show_log: false,
             logo: None,
+            cli_link: None,
+            install_cli: false,
             self_install: false,
             with: None,
             zigbee: Zigbee::Openhc,
@@ -482,6 +500,15 @@ impl App {
             .show_separator_line(false)
             .frame(egui::Frame::new().fill(p.side).inner_margin(egui::Margin::symmetric(18, 20)))
             .show(ui, |ui| self.sidebar(ui, sh));
+        if std::mem::take(&mut self.install_cli) {
+            self.cli_link = None;
+            spawn(sh, &shared, "Installing the ohc-flash command…", |s| {
+                let msg = cli_link::install().unwrap_or_else(|e| e);
+                let mut g = s.lock().unwrap();
+                g.push(Lvl::Step, msg.clone());
+                g.notice = Some(msg);
+            });
+        }
 
         egui::Panel::bottom("foot")
             .show_separator_line(false)
@@ -584,6 +611,28 @@ impl App {
             ui.checkbox(&mut self.details, "Advanced")
                 .on_hover_text("Show raw evidence, flash offsets, other boards and debug lines");
             ui.checkbox(&mut self.show_log, "Show log");
+            if cli_link::offered() {
+                ui.add_space(4.0);
+                // Looked up once, and again after an install job finishes.
+                if self.cli_link.is_none() && sh.busy.is_none() {
+                    self.cli_link = Some(cli_link::installed());
+                }
+                match self.cli_link.clone().flatten() {
+                    Some(l) => {
+                        ui.label(RichText::new(format!("`{}` command installed", cli_link::NAME)).size(12.0).color(p.faint))
+                            .on_hover_text(l.display().to_string());
+                    }
+                    None => {
+                        if ui
+                            .add_enabled(sh.busy.is_none(), egui::Button::new(RichText::new("Install command…").size(12.5)).small())
+                            .on_hover_text("Puts `ohc-flash` on your PATH. It is this app: every command the flasher has, from a terminal.")
+                            .clicked()
+                        {
+                            self.install_cli = true;
+                        }
+                    }
+                }
+            }
         });
     }
 

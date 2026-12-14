@@ -48,7 +48,7 @@ on the same network. No serial cable, and the lid stays on.
 
    | Computer | File | First time you open it |
    |---|---|---|
-   | macOS | `ohc-flasher-…-macos.zip` | Unzip, then right-click **openHC Flasher** → **Open**. If macOS still blocks it: System Settings → Privacy & Security → **Open Anyway**. Allow it to find devices on your local network. |
+   | macOS | `ohc-flasher-…-macos.zip` | Unzip, move **openHC Flasher** to Applications, then right-click it → **Open**. If macOS still blocks it: System Settings → Privacy & Security → **Open Anyway**. Allow it to find devices on your local network. |
    | Windows | `ohc-flasher-…-windows.exe` | SmartScreen: **More info** → **Run anyway**. |
    | Linux | `ohc-flasher-…-linux` | `chmod +x` it, then run it. |
 
@@ -85,7 +85,11 @@ how your controller goes back to Control4. The flasher does that too
 
 ### From a terminal
 
-The flasher also comes as a command, `ohc-flash`, on the same release page:
+The app is also the command-line tool. On macOS and Linux, **Install command…**
+at the bottom of the app's sidebar puts `ohc-flash` on your PATH; it updates
+with the app. Or run the app's binary with a command
+(`ohc-flasher.exe discover` on Windows). For a machine with no screen,
+`ohc-flash` is on the release page on its own too.
 
 ```sh
 ohc-flash discover                       # find controllers on the network
