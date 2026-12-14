@@ -226,12 +226,12 @@ kernel spends bringing up the eMMC.
 **The UART clock is 8× standard.** The CE5310's `0x3f8` UART runs at 14.7456
 MHz, but the kernel's legacy COM table assumes 1.8432 MHz, so on that table
 `console=ttyS0,115200` drives the wire at `8 × 115200 = 921600`. openHC's
-kernels have no legacy table (`SERIAL_8250_RUNTIME_UARTS=0`): `ttyS0` is the
-UART's PCI port, which `8250_pci` registers at the real clock, so
+kernels keep the legacy slots empty (`reserve=0x3f8,8,0x2f8,8`), so `ttyS0` is
+the UART's PCI port, which `8250_pci` registers at the real clock, so
 `console=ttyS0,115200n8` is right. Before that, `earlycon=uart8250,io,0x3f8,115200n8,14745600`
 writes to the same UART at its legacy I/O address. An install whose CEFDK
 autoscript still passes `console=uart8250,io,0x3f8` (flashers before 2026-12)
-names a console nothing registers; `CONFIG_CMDLINE`'s `ttyS0` still works, and
+matches the empty legacy slot that becomes `ttyS0`, so it still works;
 reinstalling with the current flasher cleans the line up.
 
 **PCI BARs come up unassigned.** CEFDK only programs the BARs for what it uses,
@@ -249,8 +249,9 @@ Couldn't register serial port 0, irq 25 ... -28    (ENOSPC)
 This is why every hunt for the Zigbee radio on `ttyS1..3` came back empty,
 those are the legacy ports, they enumerate with `irq = 0`, and a port with no
 IRQ transmits fine but never receives. That was once worked around by raising
-`SERIAL_8250_NR_UARTS` to 8; the UARTs now come from the device tree (`8250_of`,
-timer-polled) in the legacy slots at their own addresses, so 4 slots are enough.
+`SERIAL_8250_NR_UARTS` to 8. Now only two legacy slots exist
+(`RUNTIME_UARTS=2`), `reserve=0x3f8,8,0x2f8,8` keeps the legacy probe out of
+them, and `8250_pci` registers the PCI UARTs into them with their IRQ.
 
 **A kexec out of a kernel whose GPU driver has probed breaks the next kernel** (measured with the DDK's `pvrsrvkm`). Once it has bound the SGX545
 (01:02.0), the core stays live after the driver lets go: its shutdown hook, and

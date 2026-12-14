@@ -101,9 +101,14 @@ the BARs:
   (`pbn_ce4100_1_115200`) registers BAR0 and BAR1 as XScale ports at the right
   clock. The IRQ is the DSDT's `_PRT` link `LUAR` (GSI 38), shared by both.
   The tree has no node for 01:0b.0 at all.
-- **No legacy COM table** (`SERIAL_8250_RUNTIME_UARTS=0`). Its 0x3F8 and 0x2F8
-  entries are the same two UARTs, so with it every port would have two drivers.
-  `ttyS0`/`ttyS1` then come from `8250_pci` in BAR order.
+- **The legacy COM slots are kept, but not probed.** The legacy table's 0x3F8
+  and 0x2F8 entries are the same two UARTs, on ISA IRQs that never fire here.
+  `SERIAL_8250_RUNTIME_UARTS=2` keeps two slots: 0 would not work, because the
+  8250 core does not register at all with no slots. `reserve=0x3f8,8,0x2f8,8`
+  on the built-in command line takes the I/O ranges first, so the legacy probe
+  cannot claim them and both slots stay empty (`PORT_UNKNOWN`). `8250_pci`
+  then fills them in BAR order: `ttyS0`, `ttyS1`. `earlycon` still writes to
+  0x3F8, which needs no region.
 - **BAR2 gets no tty.** The CE4100 entry counts two ports; the CE5300's third
   UART is not wired to anything openHC uses.
 - **0x3E8 (the power PIC, stock's `ttyS2`) has no tty either.** It was a legacy

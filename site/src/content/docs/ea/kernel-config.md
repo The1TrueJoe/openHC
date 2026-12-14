@@ -224,10 +224,14 @@ against the runner's own openssl (`HOSTPKG_CONFIG`) so it links.
 ## Serial ports
 
 `8250_pci` drives the SoC UARTs (01:0b.0, `8086:2e66`) with their interrupt:
-BAR0 is `ttyS0`, BAR1 `ttyS1`. `SERIAL_8250_RUNTIME_UARTS=0` drops the legacy
-COM table, whose 0x3F8/0x2F8 entries are the same UARTs; the [device tree
-page](/ea/device-tree/#uarts) has the map and what happened to 0x2E8 and 0x3E8.
-`NR_UARTS=4` is the ceiling for ports registered at run time.
+BAR0 is `ttyS0`, BAR1 `ttyS1`. The legacy COM table's 0x3F8/0x2F8 entries are
+the same UARTs. `SERIAL_8250_RUNTIME_UARTS=2` keeps two slots for them, and
+`reserve=0x3f8,8,0x2f8,8` in `CONFIG_CMDLINE` stops the legacy probe from
+claiming those slots, so `8250_pci` takes both. `RUNTIME_UARTS=0` does not
+work: with no slots, `serial8250_init()` returns `-ENODEV` and there is no 8250
+driver at all. The [device tree page](/ea/device-tree/#uarts) has the map and
+what happened to 0x2E8 and 0x3E8. `NR_UARTS=4` is the ceiling for ports
+registered at run time.
 
 `DETECT_IRQ` is off. The i386 defconfig sets it, which adds `UPF_AUTO_IRQ` and
 runs the ISA IRQ auto-probe on the legacy ports. Nothing here wants an IRQ
