@@ -16,45 +16,12 @@
 		i2c1 = &i2c1;
 		i2c2 = &i2c2;
 		i2c3 = &i2c3;
-		/* ttyS numbers the console relies on. */
-		serial0 = &uart0;
-		serial1 = &uart1;
-		serial3 = &uart3;
 	};
 
 	chosen {
 		#address-cells = <1>;
 		#size-cells = <1>;
 		ranges;
-	};
-
-	/*
-	 * GEN3 UARTs on legacy I/O ports. Timer-polled: no `interrupts` on purpose.
-	 * The node name "isa" is what OF I/O-space translation keys on.
-	 */
-	isa {
-		compatible = "simple-bus";
-		#address-cells = <2>;
-		#size-cells = <1>;
-		ranges = <1 0 0 0x10000>;
-
-		uart0: serial@1,3f8 {
-			compatible = "intel,xscale-uart";
-			reg = <1 0x3f8 8>;
-			clock-frequency = <14745600>;
-		};
-
-		uart1: serial@1,2f8 {
-			compatible = "intel,xscale-uart";
-			reg = <1 0x2f8 8>;
-			clock-frequency = <14745600>;
-		};
-
-		uart3: serial@1,2e8 {
-			compatible = "intel,xscale-uart";
-			reg = <1 0x2e8 8>;
-			clock-frequency = <14745600>;
-		};
 	};
 
 	pci@80000000 {
@@ -103,12 +70,11 @@
 				};
 			};
 
-			/* UART1's PCI face (8086:2e66). Keep disabled: binding it
-			 * kills the legacy 0x2F8 port the IO-MCU is on. */
-			serial@b,0 {
-				reg = <0x15800 0 0 0 0>;
-				status = "disabled";
-			};
+			/*
+			 * 01:0b.0 (8086:2e66), the UARTs: 8250_pci, no node. BAR0 is
+			 * ttyS0 (console), BAR1 ttyS1 (IO-MCU). No child here: serdev
+			 * would put it on both ports.
+			 */
 
 			/* gpio-intelce (8086:2e67): 4 banks x 32, base 0 */
 			gpio: gpio@b,1 {

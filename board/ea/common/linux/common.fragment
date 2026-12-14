@@ -4,17 +4,18 @@
 # --- serial console + IO-MCU port (CE5300 GEN3 UARTs) ---
 CONFIG_SERIAL_8250=y
 CONFIG_SERIAL_8250_CONSOLE=y
-# SoC UARTs come from the DTB via 8250_of, timer-polled, reusing the legacy slots.
+# 8250_pci drives 01:0b.0 (8086:2e66) with its IRQ: BAR0 = ttyS0, BAR1 = ttyS1.
+CONFIG_SERIAL_8250_PCI=y
 CONFIG_SERIAL_8250_NR_UARTS=4
-CONFIG_SERIAL_8250_RUNTIME_UARTS=4
-CONFIG_SERIAL_OF_PLATFORM=y
+# No legacy COM table: its 0x3F8/0x2F8 entries are the same UARTs.
+CONFIG_SERIAL_8250_RUNTIME_UARTS=0
 # No legacy ISA IRQ auto-probe.
 # CONFIG_SERIAL_8250_DETECT_IRQ is not set
 CONFIG_CMDLINE_BOOL=y
 # x86 prepends this to whatever line CEFDK or kexec passes. pci=realloc,nocrs
 # is required; memmap=exactmap reclaims CEFDK's 1.8 GB carve-out and every entry
 # is load-bearing. See docs ea/kernel-config.
-CONFIG_CMDLINE="earlycon=uart8250,io,0x3f8,115200n8,14745600 console=uart8250,io,0x3f8 pci=realloc,nocrs,routeirq memmap=exactmap memmap=68K@0 memmap=60K#0x11000 memmap=512K@0x20000 memmap=255M@1M memmap=1536M@0x10000000"
+CONFIG_CMDLINE="earlycon=uart8250,io,0x3f8,115200n8,14745600 console=ttyS0,115200n8 pci=realloc,nocrs,routeirq memmap=exactmap memmap=68K@0 memmap=60K#0x11000 memmap=512K@0x20000 memmap=255M@1M memmap=1536M@0x10000000"
 
 # --- external initrd (Buildroot supplies a separate rootfs.cpio.gz) ---
 CONFIG_BLK_DEV_INITRD=y

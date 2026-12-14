@@ -1,0 +1,25 @@
+#!/bin/sh
+# Attach gpio-ohc-iomcu (line discipline 29) to the IO microcontroller's port,
+# which the board's udev rules name /dev/ohc/io-mcu. ldattach holds it open.
+# After udev (S10), before iod (S89).
+TTY=/dev/ohc/io-mcu
+N_OHC_IOMCU=29
+
+start() {
+	[ -e "$TTY" ] || { echo "ohc-iomcu: no $TTY"; return 0; }
+	pidof ldattach >/dev/null && return 0
+	# CLOCAL first: ldattach's blocking open would otherwise wait for DCD.
+	stty -F "$TTY" clocal 2>/dev/null
+	ldattach "$N_OHC_IOMCU" "$TTY" || echo "ohc-iomcu: ldattach on $TTY failed" >&2
+}
+
+stop() {
+	pids=$(pidof ldattach) && kill $pids
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart) stop; sleep 1; start ;;
+	*) echo "usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

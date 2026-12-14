@@ -12,13 +12,17 @@
  * knows Linux works without knowing anything about Control4. Userspace daemons
  * become clients of the kernel rather than owners of a UART.
  *
- * A SERDEV DRIVER, bound by firmware. The board describes the part as a
- * "control4,io-mcu" child of the UART it is wired to, with what sits behind it
- * — in its device tree on the EA family, in an ACPI table (PRP0001, the same
- * properties in _DSD) on the HC-800 — and the driver binds it at boot, starts
- * its application from the TI bootloader if it has to, and registers the chip,
- * the lirc devices and the MCU-routed ttys. Nothing in userspace attaches
- * anything, and there is no second description of the board for it to read.
+ * Two front ends over one core. The board describes the part, with what sits
+ * behind it, as a "control4,io-mcu" node:
+ *
+ *  - SERDEV (HC-800): the node is a child of the UART, a PRP0001 device in an
+ *    ACPI table, and the driver binds it at boot.
+ *  - LINE DISCIPLINE (EA family): the UART is a port of a multi-port PCI
+ *    function (8250_pci), which serdev cannot address, so the node sits at the
+ *    root of the device tree and `ldattach 29 /dev/ttyS1` attaches it.
+ *
+ * Either way the driver starts the application from the TI bootloader if it
+ * has to, and registers the chip, the lirc devices and the MCU-routed ttys.
  *
  * Copyright (C) 2026 openHC
  */
@@ -26,11 +30,13 @@
 #define pr_fmt(fmt) "ohc-iomcu: " fmt
 
 #include <linux/acpi.h>
+#include <linux/capability.h>
 #include <linux/cdev.h>
 #include <linux/completion.h>
 #include <linux/crc32.h>
 #include <linux/delay.h>
 #include <linux/device.h>
+#include <linux/device/faux.h>
 #include <linux/firmware.h>
 #include <linux/fs.h>
 #include <linux/gpio/consumer.h>
@@ -40,6 +46,7 @@
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#include <linux/of.h>
 #include <linux/printk.h>
 #include <linux/property.h>
 #include <linux/reset.h>
@@ -49,6 +56,7 @@
 #include <linux/tty.h>
 #include <linux/tty_driver.h>
 #include <linux/tty_flip.h>
+#include <linux/tty_ldisc.h>
 #include <linux/tty_port.h>
 #include <linux/uaccess.h>
 #include <linux/unaligned.h>
@@ -219,8 +227,13 @@ struct ohc_img {
 };
 
 struct ohc_iomcu {
-	struct serdev_device *serdev;	/* the transport; receive calls ohc_feed() */
-	const char *name;		/* for messages: serial0-0 */
+	/* The transport, one of the two; its receive path calls ohc_feed(). */
+	struct serdev_device *serdev;
+	struct tty_struct *tty;		/* line discipline */
+	struct faux_device *fdev;	/* the ldisc's device, carrying the node */
+	wait_queue_head_t write_wait;	/* ldisc: room in the UART again */
+	bool closing;			/* ldisc: the port is going away */
+	const char *name;		/* for messages: serial0-0, ttyS1 */
 
 	struct ohc_geometry geo;
 	struct gpio_chip gc;
@@ -346,11 +359,36 @@ static u8 ohc_checksum(const u8 *body, int len)
 	return (u8)(~sum) + 1;
 }
 
+/* serdev_device_write() for the line discipline: all of it, or the timeout. */
+static int ohc_ld_write(struct ohc_iomcu *mcu, const u8 *buf, int len, long timeout)
+{
+	struct tty_struct *tty = mcu->tty;
+	int done = 0;
+
+	while (done < len && timeout) {
+		ssize_t n;
+
+		if (READ_ONCE(mcu->closing))
+			return -EIO;
+		set_bit(TTY_DO_WRITE_WAKEUP, &tty->flags);
+		n = tty->ops->write(tty, buf + done, len - done);
+		if (n < 0)
+			return n;
+		done += n;
+		if (done < len)
+			timeout = wait_event_timeout(mcu->write_wait,
+						     READ_ONCE(mcu->closing) ||
+						     tty_write_room(tty) > 0, timeout);
+	}
+	return done;
+}
+
 /* Hand bytes to the UART, and count them for the diagnosis. */
 static int ohc_xmit(struct ohc_iomcu *mcu, const u8 *buf, int len)
 {
-	int ret = serdev_device_write(mcu->serdev, buf, len,
-				      msecs_to_jiffies(OHC_TIMEOUT_MS));
+	long timeout = msecs_to_jiffies(OHC_TIMEOUT_MS);
+	int ret = mcu->tty ? ohc_ld_write(mcu, buf, len, timeout) :
+			     serdev_device_write(mcu->serdev, buf, len, timeout);
 
 	if (ret > 0)
 		mcu->tx_bytes += ret;
@@ -2406,7 +2444,7 @@ static ssize_t part_show(struct device *d, struct device_attribute *a, char *buf
 }
 static DEVICE_ATTR_RO(part);
 
-/* The serdev device the part is: serial0-0. */
+/* The port the part is on: the serdev device (serial0-0) or the tty (ttyS1). */
 static ssize_t port_show(struct device *d, struct device_attribute *a, char *buf)
 {
 	struct ohc_iomcu *mcu = dev_get_drvdata(d);
@@ -2434,9 +2472,9 @@ ATTRIBUTE_GROUPS(ohc_info);
 /* ---- serdev driver ------------------------------------------------------ *
  *
  * The board's firmware describes the part as a child of the UART it is wired
- * to, with what sits behind it: the board device tree on EA, a PRP0001 device
- * with the same properties in _DSD on the HC-800 (board/hc800/acpi/), so the
- * match table and the fwnode reads below are the same code. The binding is
+ * to: a PRP0001 device with the binding's properties in _DSD on the HC-800
+ * (board/hc800/acpi/), so the match table and the fwnode reads are the same
+ * code as for a device tree. The binding is
  * Documentation/devicetree/bindings/gpio/control4,io-mcu.yaml.
  *
  * A UART with a serdev child is no longer a tty: the port belongs to this
@@ -2762,9 +2800,12 @@ static void ohc_teardown(struct ohc_iomcu *mcu)
 	}
 }
 
-static int ohc_iomcu_probe(struct serdev_device *serdev)
+/*
+ * What both front ends share: read the node @dev carries, take the reset line,
+ * set up the state. Nothing is registered and no byte is sent yet.
+ */
+static struct ohc_iomcu *ohc_create(struct device *dev, u32 part)
 {
-	struct device *dev = &serdev->dev;
 	struct ohc_geometry geo = {
 		.relays     = ohc_prop_count(dev, "control4,relays"),
 		.contacts   = ohc_prop_count(dev, "control4,contacts"),
@@ -2774,16 +2815,13 @@ static int ohc_iomcu_probe(struct serdev_device *serdev)
 		.uarts      = ohc_prop_count(dev, "control4,uarts"),
 	};
 	struct ohc_iomcu *mcu;
-	u32 speed = 115200;
 	int ret;
 
-	device_property_read_u32(dev, "current-speed", &speed);
-
 	if (geo.relays < 0 || geo.contacts < 0 || geo.ir_out < 0 || geo.uarts < 0)
-		return dev_err_probe(dev, -EINVAL, "implausible count in the node\n");
+		return ERR_PTR(dev_err_probe(dev, -EINVAL, "implausible count in the node\n"));
 	ret = ohc_parse_node(dev, &geo);
 	if (ret)
-		return ret;
+		return ERR_PTR(ret);
 	/*
 	 * A board may have IR and no GPIO lines at all (the EA1), so "no relays
 	 * and no contacts" is not a reason to refuse the part — only "nothing at
@@ -2791,14 +2829,13 @@ static int ohc_iomcu_probe(struct serdev_device *serdev)
 	 */
 	if (geo.relays + geo.contacts + geo.ir_out + geo.ir_blaster + geo.ir_in +
 	    geo.uarts == 0)
-		return dev_err_probe(dev, -EINVAL,
-				     "node describes no relays, contacts, IR or serial\n");
+		return ERR_PTR(dev_err_probe(dev, -EINVAL,
+				"node describes no relays, contacts, IR or serial\n"));
 
 	mcu = kzalloc(sizeof(*mcu), GFP_KERNEL);
 	if (!mcu)
-		return -ENOMEM;
+		return ERR_PTR(-ENOMEM);
 
-	mcu->serdev = serdev;
 	mcu->dev = dev;
 	mcu->name = dev_name(dev);
 	mcu->geo = geo;
@@ -2807,6 +2844,7 @@ static int ohc_iomcu_probe(struct serdev_device *serdev)
 	spin_lock_init(&mcu->rx_lock);
 	init_completion(&mcu->reply);
 	init_waitqueue_head(&mcu->raw_wait);
+	init_waitqueue_head(&mcu->write_wait);
 	INIT_DELAYED_WORK(&mcu->poll_work, ohc_poll);
 	INIT_DELAYED_WORK(&mcu->identify_work, ohc_identify);
 	INIT_DELAYED_WORK(&mcu->fw_work, ohc_fw_work);
@@ -2818,7 +2856,7 @@ static int ohc_iomcu_probe(struct serdev_device *serdev)
 	 * _RST) lets it replace firmware that has no reset opcode of its own
 	 * (stock's).
 	 */
-	mcu->part = (uintptr_t)device_get_match_data(dev);
+	mcu->part = part;
 	device_property_read_string(dev, "firmware-name", &mcu->fw_name);
 	if (mcu->fw_name && !mcu->part) {
 		dev_warn(dev, "firmware-name needs a part in the compatible; not loading\n");
@@ -2829,33 +2867,20 @@ static int ohc_iomcu_probe(struct serdev_device *serdev)
 		ret = PTR_ERR(mcu->reset);
 		if (ret == -EPROBE_DEFER) {
 			kfree(mcu);
-			return ret;
+			return ERR_PTR(ret);
 		}
 		dev_warn(dev, "cannot take reset-gpios: %d\n", ret);
 		mcu->reset = NULL;
 	}
 	mcu->can_reset = mcu->reset || ohc_has_rst(dev);
+	return mcu;
+}
 
-	/* Before open: bytes can arrive the moment the port is up. */
-	serdev_device_set_drvdata(serdev, mcu);
-	serdev_device_set_client_ops(serdev, &ohc_serdev_ops);
+/* The port is open at mcu->baud: publish, and start the bring-up. */
+static void ohc_start(struct ohc_iomcu *mcu, u32 speed)
+{
+	struct device *dev = mcu->dev;
 
-	ret = serdev_device_open(serdev);
-	if (ret) {
-		kfree(mcu);
-		return dev_err_probe(dev, ret, "cannot open the UART\n");
-	}
-
-	/*
-	 * Raw 8N1 and NO flow control. serdev opens a port with CRTSCTS set,
-	 * and nothing drives CTS on these boards, so leaving it would stall
-	 * the first byte forever.
-	 */
-	mcu->baud = serdev_device_set_baudrate(serdev, speed);
-	serdev_device_set_flow_control(serdev, false);
-	ret = serdev_device_set_parity(serdev, SERDEV_PARITY_NONE);
-	if (ret)
-		dev_warn(dev, "cannot clear parity: %d\n", ret);
 	if (mcu->baud != speed)
 		dev_warn(dev, "asked for %u baud, the UART gave %u\n", speed, mcu->baud);
 
@@ -2883,7 +2908,53 @@ static int ohc_iomcu_probe(struct serdev_device *serdev)
 
 	/* Bring-up and identify take a second; not in the boot-time probe. */
 	schedule_delayed_work(&mcu->identify_work, msecs_to_jiffies(50));
-	dev_info(dev, "IO microcontroller at %u baud\n", mcu->baud);
+	dev_info(dev, "IO microcontroller%s%s at %u baud\n",
+		 mcu->tty ? " on " : "", mcu->tty ? mcu->name : "", mcu->baud);
+}
+
+static const struct of_device_id ohc_iomcu_of_match[] = {
+	{ .compatible = "control4,tm4c1231d5-io-mcu", .data = (void *)OHC_PART_TM4C1231D5 },
+	{ .compatible = "control4,lm3s1162-io-mcu", .data = (void *)OHC_PART_LM3S1162 },
+	{ .compatible = "control4,io-mcu" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, ohc_iomcu_of_match);
+
+static int ohc_iomcu_probe(struct serdev_device *serdev)
+{
+	struct device *dev = &serdev->dev;
+	struct ohc_iomcu *mcu;
+	u32 speed = 115200;
+	int ret;
+
+	mcu = ohc_create(dev, (uintptr_t)device_get_match_data(dev));
+	if (IS_ERR(mcu))
+		return PTR_ERR(mcu);
+	mcu->serdev = serdev;
+	device_property_read_u32(dev, "current-speed", &speed);
+
+	/* Before open: bytes can arrive the moment the port is up. */
+	serdev_device_set_drvdata(serdev, mcu);
+	serdev_device_set_client_ops(serdev, &ohc_serdev_ops);
+
+	ret = serdev_device_open(serdev);
+	if (ret) {
+		kfree(mcu);
+		return dev_err_probe(dev, ret, "cannot open the UART\n");
+	}
+
+	/*
+	 * Raw 8N1 and NO flow control. serdev opens a port with CRTSCTS set,
+	 * and nothing drives CTS on these boards, so leaving it would stall
+	 * the first byte forever.
+	 */
+	mcu->baud = serdev_device_set_baudrate(serdev, speed);
+	serdev_device_set_flow_control(serdev, false);
+	ret = serdev_device_set_parity(serdev, SERDEV_PARITY_NONE);
+	if (ret)
+		dev_warn(dev, "cannot clear parity: %d\n", ret);
+
+	ohc_start(mcu, speed);
 	return 0;
 }
 
@@ -2896,14 +2967,6 @@ static void ohc_iomcu_remove(struct serdev_device *serdev)
 	kfree(mcu);
 }
 
-static const struct of_device_id ohc_iomcu_of_match[] = {
-	{ .compatible = "control4,tm4c1231d5-io-mcu", .data = (void *)OHC_PART_TM4C1231D5 },
-	{ .compatible = "control4,lm3s1162-io-mcu", .data = (void *)OHC_PART_LM3S1162 },
-	{ .compatible = "control4,io-mcu" },
-	{ }
-};
-MODULE_DEVICE_TABLE(of, ohc_iomcu_of_match);
-
 static struct serdev_device_driver ohc_iomcu_driver = {
 	.probe	= ohc_iomcu_probe,
 	.remove	= ohc_iomcu_remove,
@@ -2911,6 +2974,162 @@ static struct serdev_device_driver ohc_iomcu_driver = {
 		.name		= "ohc-iomcu",
 		.of_match_table	= ohc_iomcu_of_match,
 	},
+};
+
+/* ---- line discipline ---------------------------------------------------- *
+ *
+ * For a UART serdev cannot address: one port of a multi-port PCI function
+ * (the EA family's CE5300 UARTs, 8250_pci). The node sits at the device-tree
+ * root, the board's udev rules say which tty the part is on, and
+ * `ldattach 29 <tty>` attaches it. The ldisc hangs a faux device carrying the
+ * node off the tty, so the core reads it exactly as it reads a serdev child.
+ *
+ * Unbind/bind is TIOCSETD: N_TTY tears everything down, N_OHC_IOMCU brings it
+ * up again, while ldattach keeps the port open.
+ */
+#define N_OHC_IOMCU	N_DEVELOPMENT
+
+/* One part per board: the first available matching node. */
+static DEFINE_MUTEX(ohc_ld_lock);
+static bool ohc_ld_bound;
+
+static struct device_node *ohc_ld_node(const struct of_device_id **match)
+{
+	struct device_node *np;
+
+	for_each_matching_node_and_match(np, ohc_iomcu_of_match, match)
+		if (of_device_is_available(np))
+			return np;
+	return NULL;
+}
+
+/* Raw 8N1 at @speed, no flow control, DCD ignored. Returns the rate set. */
+static u32 ohc_ld_termios(struct tty_struct *tty, u32 speed)
+{
+	struct ktermios kt = tty->termios;
+
+	kt.c_iflag = 0;
+	kt.c_oflag = 0;
+	kt.c_lflag = 0;
+	kt.c_cflag &= ~(CSIZE | CSTOPB | PARENB | CRTSCTS | HUPCL);
+	kt.c_cflag |= CS8 | CREAD | CLOCAL;
+	tty_termios_encode_baud_rate(&kt, speed, speed);
+	tty_set_termios(tty, &kt);
+	return tty_get_baud_rate(tty);
+}
+
+static int ohc_ld_open(struct tty_struct *tty)
+{
+	const struct of_device_id *match;
+	struct faux_device *fdev;
+	struct device_node *np;
+	struct ohc_iomcu *mcu;
+	u32 speed = 115200;
+	int ret;
+
+	if (!capable(CAP_SYS_ADMIN))
+		return -EPERM;
+	if (!tty->ops->write)
+		return -EOPNOTSUPP;
+
+	mutex_lock(&ohc_ld_lock);
+	ret = -EBUSY;
+	if (ohc_ld_bound)
+		goto out;
+	ret = -ENODEV;
+	np = ohc_ld_node(&match);
+	if (!np)
+		goto out;
+
+	ret = -ENOMEM;
+	fdev = faux_device_create("ohc-iomcu", tty->dev, NULL);
+	if (!fdev)
+		goto put;
+	device_set_node(&fdev->dev, of_fwnode_handle(np));
+
+	mcu = ohc_create(&fdev->dev, (uintptr_t)match->data);
+	if (IS_ERR(mcu)) {
+		ret = PTR_ERR(mcu) == -EPROBE_DEFER ? -EAGAIN : PTR_ERR(mcu);
+		faux_device_destroy(fdev);
+		goto put;
+	}
+	mcu->tty = tty;
+	mcu->fdev = fdev;
+	mcu->name = tty->name;
+	device_property_read_u32(&fdev->dev, "current-speed", &speed);
+	mcu->baud = ohc_ld_termios(tty, speed);
+
+	/* Nothing is received until open returns: the ldisc is locked. */
+	tty->disc_data = mcu;
+	ohc_ld_bound = true;
+	mutex_unlock(&ohc_ld_lock);
+	ohc_start(mcu, speed);
+	return 0;
+
+put:
+	of_node_put(np);
+out:
+	mutex_unlock(&ohc_ld_lock);
+	return ret;
+}
+
+/*
+ * Nothing is received while this runs (and on a last close the UART is down
+ * already), so a request in flight cannot get its reply: closing makes every
+ * further write fail at once instead of waiting out its timeout.
+ */
+static void ohc_ld_close(struct tty_struct *tty)
+{
+	struct ohc_iomcu *mcu = tty->disc_data;
+	struct faux_device *fdev;
+	struct device_node *np;
+
+	if (!mcu)
+		return;
+	WRITE_ONCE(mcu->closing, true);
+	wake_up(&mcu->write_wait);
+	ohc_teardown(mcu);
+	tty->disc_data = NULL;
+
+	fdev = mcu->fdev;
+	np = fdev->dev.of_node;
+	kfree(mcu);
+	faux_device_destroy(fdev);
+	of_node_put(np);
+
+	mutex_lock(&ohc_ld_lock);
+	ohc_ld_bound = false;
+	mutex_unlock(&ohc_ld_lock);
+}
+
+static size_t ohc_ld_receive(struct tty_struct *tty, const u8 *cp, const u8 *fp,
+			     size_t count)
+{
+	struct ohc_iomcu *mcu = tty->disc_data;
+
+	if (mcu)
+		ohc_feed(mcu, cp, count);
+	return count;
+}
+
+static void ohc_ld_wakeup(struct tty_struct *tty)
+{
+	struct ohc_iomcu *mcu = tty->disc_data;
+
+	clear_bit(TTY_DO_WRITE_WAKEUP, &tty->flags);
+	if (mcu)
+		wake_up(&mcu->write_wait);
+}
+
+/* No read or write: like a serdev port, the UART is no longer a tty. */
+static const struct tty_ldisc_ops ohc_ldisc = {
+	.owner		= THIS_MODULE,
+	.num		= N_OHC_IOMCU,
+	.name		= "ohc-iomcu",
+	.open		= ohc_ld_open,
+	.close		= ohc_ld_close,
+	.receive_buf2	= ohc_ld_receive,
+	.write_wakeup	= ohc_ld_wakeup,
 };
 
 /* The class first: probe publishes into it, and probe can run at register. */
@@ -2927,12 +3146,18 @@ static int __init ohc_iomcu_init(void)
 	if (ret) {
 		pr_err("cannot register the serdev driver: %d\n", ret);
 		class_unregister(&ohc_class);
+		return ret;
 	}
-	return ret;
+	/* Not fatal: the serdev front end works without it. */
+	ret = tty_register_ldisc(&ohc_ldisc);
+	if (ret)
+		pr_warn("cannot register line discipline %d: %d\n", N_OHC_IOMCU, ret);
+	return 0;
 }
 
 static void __exit ohc_iomcu_exit(void)
 {
+	tty_unregister_ldisc(&ohc_ldisc);
 	serdev_device_driver_unregister(&ohc_iomcu_driver);
 	class_unregister(&ohc_class);
 }

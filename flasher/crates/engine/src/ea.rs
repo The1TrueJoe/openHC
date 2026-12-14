@@ -43,7 +43,7 @@ K=$D/bzImage; [ -f "$K" ] || K=/boot/bzImage
 A=; for a in $(cat /proc/cmdline); do case "$a" in ohc.*) A="$A $a" ;; esac; done
 echo "S00arestore: return to stock: handing off to $K with $D/boot-init.cpio.gz"
 if kexec -l "$K" --initrd="$D/boot-init.cpio.gz" \
-	--command-line="console=uart8250,io,0x3f8 pci=realloc,nocrs,routeirq intel_iommu=off root=/dev/mmcblk0p1 rootwait rw ohc_kexec=1$A"; then
+	--command-line="console=ttyS0,115200n8 pci=realloc,nocrs,routeirq intel_iommu=off root=/dev/mmcblk0p1 rootwait rw ohc_kexec=1$A"; then
 	sync
 	kexec -e
 fi

@@ -40,7 +40,7 @@ pub struct Declared {
     pub ir_blaster: u8,
     pub ir_in: u8,
     pub uarts: u8,
-    /// The serdev device the part is: `serial0-0`.
+    /// The port the part is on: `serial0-0` (serdev) or `ttyS1` (line discipline).
     pub port: String,
     pub baud: u32,
     /// The part answered the driver. False is "declared but silent".
