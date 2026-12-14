@@ -527,11 +527,16 @@ async fn alive(c: &Arc<Config>) -> bool {
 /// The IO microcontroller's driver, and the serdev device it binds.
 const MCU_DRIVER: &str = "/sys/bus/serial/drivers/ohc-iomcu";
 
-/// The device name to bind and unbind (serial0-0). The driver publishes it
-/// while bound; once unbound, the firmware node's compatible still finds it.
+/// The port the driver is on: a serdev device (serial0-0, the HC-800) or, where
+/// it is a line discipline, a tty (ttyS1, the EA family). The driver publishes
+/// it while bound; once unbound, the firmware node's compatible still finds a
+/// serdev device, and the board's udev rule (/dev/ohc/io-mcu) the tty.
 fn mcu_device() -> Option<String> {
     if let Ok(port) = std::fs::read_to_string("/sys/class/ohc/iomcu/port") {
         return Some(port.trim().to_string());
+    }
+    if let Ok(tty) = std::fs::canonicalize("/dev/ohc/io-mcu") {
+        return tty.file_name().map(|n| n.to_string_lossy().into_owned());
     }
     std::fs::read_dir("/sys/bus/serial/devices").ok()?.flatten().find_map(|e| {
         let alias = std::fs::read_to_string(e.path().join("modalias")).unwrap_or_default();
@@ -539,6 +544,42 @@ fn mcu_device() -> Option<String> {
             .contains("control4,io-mcu")
             .then(|| e.file_name().to_string_lossy().into_owned())
     })
+}
+
+/// gpio-ohc-iomcu's line discipline (N_DEVELOPMENT).
+const N_OHC_IOMCU: i32 = 29;
+
+/// Unbind or bind where the driver is a line discipline: TIOCSETD on its tty.
+/// ldattach holds the port open, so the discipline outlives this fd.
+#[cfg(target_os = "linux")]
+fn set_ldisc(tty: &str, ldisc: i32) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+        .open(format!("/dev/{tty}"))?;
+    let ldisc: libc::c_int = ldisc;
+    // SAFETY: TIOCSETD reads one int from the pointer, which outlives the call.
+    if unsafe { libc::ioctl(f.as_raw_fd(), libc::TIOCSETD, &ldisc as *const libc::c_int) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn set_ldisc(_tty: &str, _ldisc: i32) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// Unbind (false) or bind (true) the driver from the part's port.
+fn mcu_bind(device: &str, bind: bool) -> std::io::Result<()> {
+    if device.starts_with("tty") {
+        set_ldisc(device, if bind { N_OHC_IOMCU } else { 0 /* N_TTY */ })
+    } else {
+        std::fs::write(format!("{MCU_DRIVER}/{}", if bind { "bind" } else { "unbind" }), device)
+    }
 }
 
 /// Wait for the driver to say the part answered (it identifies it at bind).
@@ -568,7 +609,7 @@ async fn mcu_online(within: Duration) -> bool {
 async fn mcu_reset(c: &Arc<Config>) -> Out {
     let line = crate::gpio::find_line("io_reset").ok();
     let device = mcu_device()
-        .ok_or_else(|| Fault::NoSuch("no IO microcontroller device under /sys/bus/serial".into()))?;
+        .ok_or_else(|| Fault::NoSuch("no IO microcontroller port: no serdev device, no /dev/ohc/io-mcu".into()))?;
     let by_driver = line.as_ref().is_none_or(|l| l.kernel_owned);
 
     if let (false, Some(line)) = (by_driver, &line) {
@@ -582,7 +623,7 @@ async fn mcu_reset(c: &Arc<Config>) -> Out {
     }
 
     // Not bound (a failed earlier attempt) is fine; the bind below is what counts.
-    let _ = std::fs::write(format!("{MCU_DRIVER}/unbind"), &device);
+    let _ = mcu_bind(&device, false);
     let pulsed = if by_driver {
         Ok(())
     } else {
@@ -593,7 +634,7 @@ async fn mcu_reset(c: &Arc<Config>) -> Out {
         // Released whatever happened above: never leave the part in reset.
         low.and(l.set(true))
     };
-    let bound = std::fs::write(format!("{MCU_DRIVER}/bind"), &device);
+    let bound = mcu_bind(&device, true);
     pulsed.map_err(|e| Fault::Io(format!("cannot drive the reset line: {e}")))?;
     bound.map_err(|e| Fault::Io(format!("cannot bind {device} to the IO driver again: {e}")))?;
 

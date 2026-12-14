@@ -1,0 +1,5 @@
+# EA family: the IO microcontroller's UART is a port of a multi-port PCI
+# function, so gpio-ohc-iomcu attaches as a line discipline, by ldattach
+# (util-linux's basic set; BusyBox has none). See S11ohc-iomcu.
+BR2_PACKAGE_UTIL_LINUX=y
+BR2_PACKAGE_UTIL_LINUX_BINARIES=y

@@ -15,7 +15,10 @@ description: |
   inputs, IR outputs and receiver, and MCU-routed serial ports. It sits on a
   host UART behind a TI serial bootloader and speaks a DLE/STX framed
   protocol. Described as a child of that UART (serdev), in a device tree or
-  as a PRP0001 device with the same properties in ACPI _DSD.
+  as a PRP0001 device with the same properties in ACPI _DSD. Where the UART
+  is one port of a multi-port PCI function, which serdev cannot address (the
+  EA family), the node sits at the root of the tree and the driver's line
+  discipline (N_DEVELOPMENT, 29) is attached to the port by ldattach.
 
   Pins are <port pin> with port A..H as IOMCU_PORT_A..H from
   dt-bindings/gpio/control4,io-mcu.h. The driver sends every pin the node

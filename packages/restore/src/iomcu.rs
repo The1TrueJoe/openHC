@@ -26,6 +26,7 @@ const C4_HDR: usize = 0x100;
 /// Put Control4's firmware back from a stock rootfs tree (`root/control4/firmware/io`).
 /// Ok carries what happened; nothing to do is Ok too.
 pub fn restore_from_root(root: &Path) -> Result<String, String> {
+    let _attached = attach();
     let Some(part) = present()? else {
         return Ok("no IO microcontroller here".into());
     };
@@ -105,6 +106,57 @@ pub fn restore_from_archive(spec: &str) -> Result<String, String> {
     let r = restore_from_root(&out);
     let _ = std::fs::remove_dir_all(WORK);
     r
+}
+
+/// gpio-ohc-iomcu's line discipline (N_DEVELOPMENT), on the EA family.
+const N_OHC_IOMCU: i32 = 29;
+
+/// Where the driver is a line discipline and nothing attached it (boot-init,
+/// pre-pivot: no udev, no S11ohc-iomcu), attach it while the file is open.
+fn attach() -> Option<std::fs::File> {
+    if Path::new(UPLOAD).exists() {
+        return None;
+    }
+    let tty = iomcu_tty()?;
+    let f = set_ldisc(&tty, N_OHC_IOMCU)
+        .map_err(|e| eprintln!("iomcu: cannot attach to {}: {e}", tty.display()))
+        .ok()?;
+    // The driver registers the upload device in its open.
+    Some(f)
+}
+
+/// The board's /dev/ohc/io-mcu, or without udev the same rule by hand
+/// (board/ea/common/rootfs-overlay/etc/udev/rules.d/60-openhc-board.rules).
+fn iomcu_tty() -> Option<PathBuf> {
+    if let Ok(p) = std::fs::canonicalize("/dev/ohc/io-mcu") {
+        return Some(p);
+    }
+    let dev = std::fs::canonicalize("/sys/class/tty/ttyS1/device").ok()?;
+    dev.to_string_lossy()
+        .contains("/0000:01:0b.0/")
+        .then(|| PathBuf::from("/dev/ttyS1"))
+}
+
+#[cfg(target_os = "linux")]
+fn set_ldisc(tty: &Path, ldisc: i32) -> std::io::Result<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+        .open(tty)?;
+    let ldisc: libc::c_int = ldisc;
+    // SAFETY: TIOCSETD reads one int from the pointer, which outlives the call.
+    if unsafe { libc::ioctl(f.as_raw_fd(), libc::TIOCSETD, &ldisc as *const libc::c_int) } < 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(f)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn set_ldisc(_tty: &Path, _ldisc: i32) -> std::io::Result<std::fs::File> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 /// The part, when this kernel has the driver and its loader; None when not.

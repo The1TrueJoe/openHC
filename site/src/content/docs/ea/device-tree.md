@@ -85,36 +85,44 @@ CE5300 PWM has four channels on one BAR.
 
 ## UARTs
 
-The SoC's three GEN3 UARTs sit on legacy I/O ports. They are an XScale/PXA block
-(`GEN3_serial` in Control4's kernel), clocked at 14.7456 MHz (why that matters
-for the console: [boot chain](/ea/boot-chain/#three-board-quirks-you-will-hit)).
+The SoC's three GEN3 UARTs are an XScale/PXA block (`GEN3_serial` in Control4's
+kernel), clocked at 14.7456 MHz. One PCI function, 01:0b.0 (`8086:2e66`), has a
+BAR per UART, and the same UARTs also decode at the legacy I/O ports. Measured
+on an EA-3 by writing each port's scratch register and reading it back through
+the BARs:
 
-| Node | Port | Alias | Use |
+| BAR | Legacy port | Linux | Use |
 |---|---|---|---|
-| `uart0` | 0x3F8 | `serial0` | Console |
-| `uart1` | 0x2F8 | `serial1` | The IO microcontroller, as a serdev device (no `ttyS1` of its own) |
-| `uart3` | 0x2E8 | `serial3` | |
+| 0 (`0xdffe0200`) | 0x3F8 | `ttyS0` | Console |
+| 1 (`0xdffe0300`) | 0x2F8 | `ttyS1` | The IO microcontroller (line discipline, `/dev/ohc/io-mcu`) |
+| 2 (`0xdffe0b00`) | 0x2E8 | none | Unused |
 
-- **They run timer-polled.** Stock's routed IRQ (GSI 38) registers but never
-  fires under openHC (measured), so the nodes deliberately have no `interrupts`.
-  `8250_of` then gives the port irq 0 and serial8250 services it from a timer;
-  TX polling is patch 0010.
-- `compatible = "intel,xscale-uart"` fixes the port type, which replaced an old
-  probe-override patch (0006). `clock-frequency` replaces the legacy table's
-  1.8432 MHz for these ports.
-- 8250 matches each node to the legacy slot at the same address, so `ttyS`
-  numbers do not move. The aliases pin them too, matching the legacy slots.
-- 0x3E8 is the 8051 power PIC, a real 8250. It is not in the tree and stays a
-  plain legacy port.
-- The parent node is named `isa` because that is what OF address translation
-  keys on for I/O space (`of_bus_isa_match`). It is a `simple-bus` so the default
-  populate creates the ports.
+- **`8250_pci` drives them, with their interrupt.** Its CE4100 entry
+  (`pbn_ce4100_1_115200`) registers BAR0 and BAR1 as XScale ports at the right
+  clock. The IRQ is the DSDT's `_PRT` link `LUAR` (GSI 38), shared by both.
+  The tree has no node for 01:0b.0 at all.
+- **The legacy COM slots are kept, but not probed.** The legacy table's 0x3F8
+  and 0x2F8 entries are the same two UARTs, on ISA IRQs that never fire here.
+  `SERIAL_8250_RUNTIME_UARTS=2` keeps two slots: 0 would not work, because the
+  8250 core does not register at all with no slots. `reserve=0x3f8,8,0x2f8,8`
+  on the built-in command line takes the I/O ranges first, so the legacy probe
+  cannot claim them and both slots stay empty (`PORT_UNKNOWN`). `8250_pci`
+  then fills them in BAR order: `ttyS0`, `ttyS1`. `earlycon` still writes to
+  0x3F8, which needs no region.
+- **BAR2 gets no tty.** The CE4100 entry counts two ports; the CE5300's third
+  UART is not wired to anything openHC uses.
+- **0x3E8 (the power PIC, stock's `ttyS2`) has no tty either.** It was a legacy
+  table port; nothing in openHC talks to it.
+- **The IO microcontroller is not a child of its UART.** serdev puts a UART
+  child on every port of the PCI function's node, the console included, so the
+  `io-mcu` node sits at the root of the tree, and `gpio-ohc-iomcu`'s line
+  discipline is attached to `ttyS1` at boot (`S11ohc-iomcu`, `ldattach 29`).
+  See [the IO microcontroller](/shared/io-as-gpio/#bound-by-firmware).
 
-**UART1's PCI face stays disabled.** 01:0b.0 is the same block as the legacy
-0x2F8 port the IO microcontroller is wired to. Binding it (`8250_pci`'s CE4100
-entry) switches the block to PCI decode, which kills 0x2F8: TX counts go up and
-the MCU never hears a byte. With `status = "disabled"`, `pci_bus_add_device()`
-never lets a driver bind it. That replaced the old patch 0011.
+Until 2026-12 these were polled `8250_of` ports on the legacy addresses, with
+01:0b.0 disabled so the IO microcontroller could be a serdev child of `uart1`;
+upstream would not take the polled-TX patch that needed (platform devices for a
+PCI device's ports).
 
 ## Boot flash
 
