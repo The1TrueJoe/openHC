@@ -59,11 +59,9 @@ Required on every CE5300 board, tested both ways on an EA3:
 
 ### `pci=routeirq`
 
-On every EA line, to route the CE5300 UART interrupt link (ACPI `LUAR`, GSI 38)
-for the IO-MCU on `ttyS1`. On stock that interrupt fires; under openHC it
-registers but counted 0 across a full transmit, so the ports run timer-polled
-([serial](#serial-ports)). Patch `0010` drives TX off the LSR, because the GEN3
-block does not reflect THRE in the IIR.
+On every EA line, to route the bus-1 interrupt links from the DSDT's `_PRT`,
+among them the CE5300 UARTs' (`LUAR`, GSI 38) that `8250_pci` requests for
+`ttyS0` and `ttyS1` ([serial](#serial-ports)).
 
 ### RAM reclaim (`memmap=exactmap`)
 
@@ -225,11 +223,11 @@ against the runner's own openssl (`HOSTPKG_CONFIG`) so it links.
 
 ## Serial ports
 
-The SoC UARTs come from the device tree through `8250_of` (`SERIAL_OF_PLATFORM`),
-timer-polled, each in the legacy-table slot at its address; the [device tree
-page](/ea/device-tree/#uarts) has the nodes, why they are polled, and why
-UART1's PCI face stays disabled. Four slots are enough because the device-tree
-ports reuse the legacy ones.
+`8250_pci` drives the SoC UARTs (01:0b.0, `8086:2e66`) with their interrupt:
+BAR0 is `ttyS0`, BAR1 `ttyS1`. `SERIAL_8250_RUNTIME_UARTS=0` drops the legacy
+COM table, whose 0x3F8/0x2F8 entries are the same UARTs; the [device tree
+page](/ea/device-tree/#uarts) has the map and what happened to 0x2E8 and 0x3E8.
+`NR_UARTS=4` is the ceiling for ports registered at run time.
 
 `DETECT_IRQ` is off. The i386 defconfig sets it, which adds `UPF_AUTO_IRQ` and
 runs the ISA IRQ auto-probe on the legacy ports. Nothing here wants an IRQ

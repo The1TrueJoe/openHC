@@ -224,15 +224,15 @@ kernel spends bringing up the eMMC.
 ## Three board quirks you will hit
 
 **The UART clock is 8× standard.** The CE5310's `0x3f8` UART runs at 14.7456
-MHz, but the kernel's legacy COM table assumes 1.8432 MHz, so `console=ttyS0,115200`
-drives the wire at `8 × 115200 = 921600`. openHC's kernels avoid the table's
-clock without a patch: `earlycon=uart8250,io,0x3f8,115200n8,14745600` sets divisor
-8 at the real clock, and `console=uart8250,io,0x3f8` (no baud) keeps the divisor
-it finds, until `8250_of` takes the port over with the clock from the device
-tree. Measured on an EA-3: the divisor reads 8, which is 115200 on the wire. An
-install whose CEFDK autoscript still passes `console=ttyS0,115200` shows the
-bootstrap kernel's log at 921600 until it kexecs; reinstalling with the current
-flasher fixes that.
+MHz, but the kernel's legacy COM table assumes 1.8432 MHz, so on that table
+`console=ttyS0,115200` drives the wire at `8 × 115200 = 921600`. openHC's
+kernels have no legacy table (`SERIAL_8250_RUNTIME_UARTS=0`): `ttyS0` is the
+UART's PCI port, which `8250_pci` registers at the real clock, so
+`console=ttyS0,115200n8` is right. Before that, `earlycon=uart8250,io,0x3f8,115200n8,14745600`
+writes to the same UART at its legacy I/O address. An install whose CEFDK
+autoscript still passes `console=uart8250,io,0x3f8` (flashers before 2026-12)
+names a console nothing registers; `CONFIG_CMDLINE`'s `ttyS0` still works, and
+reinstalling with the current flasher cleans the line up.
 
 **PCI BARs come up unassigned.** CEFDK only programs the BARs for what it uses,
 so the kernel finds `ath9k` and `e1000` with BAR 0 = `0x00000000` and cannot

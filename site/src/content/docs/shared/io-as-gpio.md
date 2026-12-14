@@ -1,6 +1,6 @@
 ---
 title: IO as GPIO
-description: The IO microcontroller behind a standard Linux gpiochip, a serdev device bound from the board's firmware (device tree or ACPI), and what userspace sees.
+description: The IO microcontroller behind a standard Linux gpiochip, described by the board's firmware (device tree or ACPI) and bound as a serdev device or a line discipline, and what userspace sees.
 sidebar:
   order: 2
 ---
@@ -57,7 +57,7 @@ a daemon quietly fighting the kernel for the same UART.
               │
       DLE/STX over a UART
               │
-   gpio-ohc-iomcu  (serdev: DT or ACPI)    the kernel owns the protocol
+   gpio-ohc-iomcu  (serdev or ldisc)       the kernel owns the protocol
               │
       /dev/gpiochipN                       standard, and open to anything
         │          │
@@ -91,28 +91,36 @@ device. Nothing is labelled 0, so a client sending it has almost certainly
 assumed zero-based, and driving relay 1 for it would be the worst available
 answer.
 
-## Bound by firmware, as a serdev device
+## Bound by firmware
 
-`serdev` is the kernel's way for a driver to claim a UART instead of leaving it
-to userspace. Its devices are **enumerated by firmware**: a device tree node or
-an ACPI device that says "there is a thing on this port", so every board with
-an IO microcontroller describes it, with what sits behind it, and the driver
-binds it at boot. Nothing in userspace attaches anything, and the UART has no
-`/dev/ttyS*` of its own: a UART with a serdev child belongs to that driver.
+Every board with an IO microcontroller describes it, with what sits behind it,
+as a `control4,io-mcu` node. How the driver reaches the UART depends on the
+UART.
 
-**The EA family: its device tree.** Its kernel links a built-in tree (the
-model's `board/ea/<model>/<model>.dtsi`), and the part is a child of the UART
-it is wired to:
+**serdev (the HC-800).** `serdev` is the kernel's way for a driver to claim a
+UART instead of leaving it to userspace: a firmware node under the port says
+"there is a thing on this port", and the driver binds it at boot. The UART has
+no `/dev/ttyS*` of its own then.
+
+**A line discipline (the EA family).** The EA's UARTs are ports of one PCI
+function (`8250_pci`), and serdev can only put a child under the function's
+node, which it would hang on every port, the console included. So the node sits
+at the root of the device tree, and at boot `S11ohc-iomcu` runs
+`ldattach 29 /dev/ohc/io-mcu` (the board's udev rule names `ttyS1`). The line
+discipline hangs a device carrying the node off the tty and runs the same code
+as the serdev path. `ttyS1` stays a tty, but with the discipline attached it
+has no read or write. iod's MCU reset rebinds with `TIOCSETD` (N_TTY, then 29),
+and `restore` attaches it itself in boot-init, which has no udev.
 
 ```dts
-&uart1 {
+/ {
 	io_mcu: io-mcu {
-		compatible = "control4,io-mcu";
+		compatible = "control4,tm4c1231d5-io-mcu", "control4,io-mcu";
 		current-speed = <460800>;
 	};
 };
 
-/* in ea3-v2.dts */
+/* in ea3.dtsi */
 &io_mcu {
 	control4,relays = <1>;
 	control4,contacts = <1>;
