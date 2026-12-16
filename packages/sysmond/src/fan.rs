@@ -58,7 +58,7 @@ impl Fan {
     /// control.
     fn find() -> Option<Fan> {
         // (hwmon name, cooling device type) per fan driver
-        const DRIVERS: [(&str, &str); 2] = [("pwmfan", "pwm-fan"), ("iiofan", "iio-fan")];
+        const DRIVERS: [(&str, &str); 3] = [("pwmfan", "pwm-fan"), ("iiofan", "iio-fan"), ("ltc1695", "ltc1695-fan")];
         let (hwmon, ctype) = entries(HWMON).into_iter().find_map(|d| {
             let name = rd(&d.join("name"))?;
             DRIVERS.iter().find(|(h, _)| *h == name).map(|(_, c)| (d, *c))
