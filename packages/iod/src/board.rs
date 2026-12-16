@@ -8,10 +8,10 @@
 //! register; board.env holds software defaults only:**
 //!
 //! - the model is the device tree's `model`;
-//! - an IO microcontroller is a serdev device whose compatible is
-//!   `control4,io-mcu` (device tree on EA, an ACPI table on the HC-800), and
-//!   gpio-ohc-iomcu publishes what its node declares at [`IOMCU_SYSFS`] —
-//!   before the part even answers;
+//! - an IO microcontroller has compatible `control4,io-mcu`, either as a
+//!   serdev device (ACPI table on the HC-800) or as a root device-tree node
+//!   (EA line discipline), and gpio-ohc-iomcu publishes what its node declares
+//!   at [`IOMCU_SYSFS`] — before the part even answers;
 //! - native GPIO IO (the IO Extender) is the lines its device tree names
 //!   (`relay1..N`, `contact1..N`) and the lirc devices its IR driver labels;
 //! - host serial ports are the ones the board's udev rules name
@@ -253,18 +253,37 @@ fn compatibles(modalias: &str) -> Vec<String> {
     m.split('C').skip(1).filter(|c| c.contains(',')).map(str::to_string).collect()
 }
 
-/// A device's compatibles: its device-tree node's, else its modalias's (ACPI).
-fn device_compatibles(dev: &Path) -> Vec<String> {
-    match std::fs::read(dev.join("of_node/compatible")) {
-        Ok(b) => b.split(|&c| c == 0).filter(|c| !c.is_empty()).map(|c| String::from_utf8_lossy(c).into_owned()).collect(),
-        Err(_) => compatibles(std::fs::read_to_string(dev.join("modalias")).unwrap_or_default().trim()),
-    }
+/// Parse a NUL-separated device-tree `compatible` file.
+fn compat_file(path: &Path) -> Option<Vec<String>> {
+    let b = std::fs::read(path).ok()?;
+    Some(
+        b.split(|&c| c == 0)
+            .filter(|c| !c.is_empty())
+            .map(|c| String::from_utf8_lossy(c).into_owned())
+            .collect(),
+    )
 }
 
-/// The io-mcu's compatibles, if the board describes one.
+/// A device's compatibles: its device-tree node's, else its modalias's (ACPI).
+fn device_compatibles(dev: &Path) -> Vec<String> {
+    compat_file(&dev.join("of_node/compatible")).unwrap_or_else(|| {
+        compatibles(std::fs::read_to_string(dev.join("modalias")).unwrap_or_default().trim())
+    })
+}
+
+/// The io-mcu's compatibles from a serdev bus directory (HC-800), if present.
 fn iomcu_node(serdev: &Path) -> Option<Vec<String>> {
     std::fs::read_dir(serdev).ok()?.flatten().find_map(|d| {
         let c = device_compatibles(&d.path());
+        c.iter().any(|s| s == IOMCU_COMPATIBLE).then_some(c)
+    })
+}
+
+/// The io-mcu's compatibles from a root device-tree node (EA line discipline,
+/// `/proc/device-tree/io-mcu/compatible`), if present.
+fn dt_iomcu_node(dt: &Path) -> Option<Vec<String>> {
+    std::fs::read_dir(dt).ok()?.flatten().find_map(|d| {
+        let c = compat_file(&d.path().join("compatible"))?;
         c.iter().any(|s| s == IOMCU_COMPATIBLE).then_some(c)
     })
 }
@@ -346,9 +365,10 @@ pub struct Kernel {
 
 impl Kernel {
     pub fn read() -> Kernel {
-        let model = dt_model(Path::new("/proc/device-tree"));
+        let dt = Path::new("/proc/device-tree");
+        let model = dt_model(dt);
         let hosts = HostPort::discover(Path::new(SERIAL_DIR), udev_props);
-        if let Some(compat) = iomcu_node(Path::new(SERDEV_SYSFS)) {
+        if let Some(compat) = iomcu_node(Path::new(SERDEV_SYSFS)).or_else(|| dt_iomcu_node(dt)) {
             let declared = Declared::read(Path::new(IOMCU_SYSFS));
             let part = declared.as_ref().map(|d| d.part.clone()).filter(|p| !p.is_empty());
             return Kernel {
@@ -651,6 +671,30 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(found, Some(vec!["control4,tm4c1231d5-io-mcu".to_string(), "control4,io-mcu".to_string()]));
         assert_eq!(iomcu_node(&dir), None);
+    }
+
+    #[test]
+    fn the_io_mcu_is_found_as_a_root_dt_node() {
+        let dir = std::env::temp_dir().join(format!("iod-dt-iomcu-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("leds")).unwrap();
+        std::fs::write(dir.join("leds/compatible"), b"gpio-leds\0").unwrap();
+        assert_eq!(dt_iomcu_node(&dir), None);
+        std::fs::create_dir_all(dir.join("io-mcu")).unwrap();
+        std::fs::write(
+            dir.join("io-mcu/compatible"),
+            b"control4,tm4c1231d5-io-mcu\0control4,io-mcu\0",
+        )
+        .unwrap();
+        let found = dt_iomcu_node(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            found,
+            Some(vec![
+                "control4,tm4c1231d5-io-mcu".to_string(),
+                "control4,io-mcu".to_string(),
+            ])
+        );
+        assert_eq!(mcu_part(found.as_ref().unwrap()).as_deref(), Some("tm4c1231d5"));
     }
 
     #[test]
