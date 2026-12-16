@@ -106,17 +106,22 @@ impl Session {
     }
 }
 
+struct Entry {
+    sess: Arc<Session>,
+    task: tokio::task::JoinHandle<()>,
+}
+
 #[derive(Default)]
 pub struct Hub {
-    ports: Mutex<HashMap<usize, Arc<Session>>>,
+    ports: Mutex<HashMap<usize, Entry>>,
 }
 
 impl Hub {
     /// Get the session for a port, starting it if this is the first caller.
     pub fn session(&self, index: usize, dev: &str, baud: u32, bus: &Bus) -> io::Result<Arc<Session>> {
         let mut ports = self.ports.lock().unwrap();
-        if let Some(s) = ports.get(&index) {
-            return Ok(s.clone());
+        if let Some(e) = ports.get(&index) {
+            return Ok(e.sess.clone());
         }
         let (rx_tx, _) = broadcast::channel::<Vec<u8>>(256);
         let (tx_tx, tx_rx) = mpsc::unbounded_channel::<Vec<u8>>();
@@ -144,16 +149,20 @@ impl Hub {
         // handler, and axum spawns each connection with `tokio::spawn`, so
         // there is no LocalSet in scope here to spawn onto. The runtime is
         // current-thread either way, so the pump still runs on this thread.
-        tokio::spawn(pump(sess.clone(), fd, tx_rx, re_rx, bus.clone()));
-        ports.insert(index, sess.clone());
+        let task = tokio::spawn(pump(sess.clone(), fd, tx_rx, re_rx, bus.clone()));
+        ports.insert(index, Entry { sess: sess.clone(), task });
         Ok(sess)
     }
 
-    /// Close a port's session, if it has one. Viewers see a note and the
-    /// stream ends; the next `session` opens it afresh.
-    pub fn close(&self, index: usize) {
-        if let Some(s) = self.ports.lock().unwrap().remove(&index) {
-            s.stop.notify_one();
+    /// Close a port's session, if it has one, and wait for its pump task to
+    /// drop the fd. A caller switching a combo jack back to IR immediately
+    /// after this would otherwise race the pump (guaranteed on a current-thread
+    /// runtime) and hit EBUSY from the kernel.
+    pub async fn close(&self, index: usize) {
+        let entry = self.ports.lock().unwrap().remove(&index);
+        if let Some(e) = entry {
+            e.sess.stop.notify_one();
+            let _ = e.task.await;
         }
     }
 }
