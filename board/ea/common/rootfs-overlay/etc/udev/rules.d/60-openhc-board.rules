@@ -1,9 +1,23 @@
 # EA family: which tty is what (see 70-openhc-io.rules for the properties).
 
-# EM357 Zigbee NCP behind a CP2104 (10c4:ea60) on an internal USB host (01:0d.2
-# on an EA1). The rear USB port is 01:0d.1, so a CP210x plugged in there is not it.
+# EM357 Zigbee NCP behind a CP2104 (10c4:ea60) on EA-1/EA-3, or a CP2108 quad
+# bridge (10c4:ea71) on EA-5, both on the internal USB host (01:0d.2). On EA-5
+# stock setup_usb_serial_ports.sh maps: if00 = Zigbee, if01 = DB9 Serial 1,
+# if02 = DB9 Serial 2 (if03 unused). idVendor/idProduct live on the USB device
+# parent while bInterfaceNumber lives on the interface parent, so tag first.
+# The rear USB port is 01:0d.1; clear every property for devices plugged there.
 SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", ENV{OHC_RADIO}="zigbee"
-SUBSYSTEM=="tty", KERNELS=="0000:01:0d.1", ENV{OHC_RADIO}=""
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea71", ENV{.OHC_CP2108}="1"
+SUBSYSTEM=="tty", ENV{.OHC_CP2108}=="1", ATTRS{bInterfaceNumber}=="00", ENV{OHC_RADIO}="zigbee"
+SUBSYSTEM=="tty", ENV{.OHC_CP2108}=="1", ATTRS{bInterfaceNumber}=="01", ENV{OHC_SERIAL}="1", ENV{OHC_SERIAL_LABEL}="RS-232 port 1", ENV{OHC_SERIAL_MODEM}="1"
+SUBSYSTEM=="tty", ENV{.OHC_CP2108}=="1", ATTRS{bInterfaceNumber}=="02", ENV{OHC_SERIAL}="2", ENV{OHC_SERIAL_LABEL}="RS-232 port 2", ENV{OHC_SERIAL_MODEM}="1"
+SUBSYSTEM=="tty", KERNELS=="0000:01:0d.1", ENV{OHC_RADIO}="", ENV{OHC_SERIAL}="", ENV{OHC_SERIAL_LABEL}="", ENV{OHC_SERIAL_MODEM}=""
+
+# Combo jacks whose panel label puts them past host DB9 ports (EA-5: "IR 1 /
+# Serial 3" and "IR 2 / Serial 4"); assign OHC_SERIAL before 70-openhc-io.rules
+# falls back to 1-based numbering so they do not collide with the DB9s above.
+SUBSYSTEM=="tty", KERNEL=="ttyOHC[0-9]*", ATTR{label}=="*Serial 3", ENV{OHC_SERIAL}="3"
+SUBSYSTEM=="tty", KERNEL=="ttyOHC[0-9]*", ATTR{label}=="*Serial 4", ENV{OHC_SERIAL}="4"
 
 # The IO microcontroller: UART1, BAR1 of the CE5300 UART function (01:0b.0),
 # which 8250_pci registers second: ttyS1. S11ohc-iomcu attaches the driver here.
