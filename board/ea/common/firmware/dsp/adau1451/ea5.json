@@ -1,0 +1,53 @@
+{
+  "_doc": [
+    "openHC's register-init profile for the EA-5's dual ADAU1451 DSPs (i2c-3",
+    "0x38 and 0x39). See site/src/content/docs/ea/ea5.md and #128.",
+    "",
+    "Both chips run the same two-chain (DAC + S/PDIF) output program at 48 kHz;",
+    "the Spartan-6 audio FPGA handles input mixing and matrix routing. Register",
+    "values come from the clean-room init table in ea5.md (decoded from stock",
+    "ea5_dsploader) and cross-checked against the register sequence logged by a",
+    "live stock EA-5 v1 (/mnt/internal/log/adau_dsp.log). Knobs and cells are",
+    "empty until an openHC SigmaStudio+ EA-5 program (ea5-openhc.json) exists;",
+    "that profile will reuse this init via \"init\": { \"from\": \"ea5.json\" }."
+  ],
+  "init": {
+    "writes": [
+      { "reg": "0xf003", "value": "0x0000", "meaning": "PLL_ENABLE: off while programming PLL" },
+      { "reg": "0xf000", "value": "0x0060", "meaning": "PLL_CTRL0: feedback divider x96" },
+      { "reg": "0xf001", "value": "0x0003", "meaning": "PLL_CTRL1: prescaler /8 (24.576 MHz -> 3.072 MHz)" },
+      { "reg": "0xf002", "value": "0x0001", "meaning": "PLL_CLK_SRC: core on PLL (294.912 MHz)" },
+      { "reg": "0xf005", "value": "0x0006", "meaning": "MCLK_OUT: CLKOUT disabled" },
+      { "reg": "0xf003", "value": "0x0001", "meaning": "PLL_ENABLE: on (driver polls PLL_LOCK 0xf004)" },
+      { "reg": "0xf050", "value": "0x1fff", "meaning": "POWER_ENABLE0: serial ports 0-3, ASRCs, clock gens on" },
+      { "reg": "0xf581", "value": "0x0400", "meaning": "ASRC_MUTE: all ASRCs open, LOCKMUTE enabled" },
+      { "reg": "0xf022", "value": "0x0006", "meaning": "CLK_GEN2_M: /6" },
+      { "reg": "0xf024", "value": "0x0005", "meaning": "CLK_GEN3_M: /5" },
+      { "reg": "0xf025", "value": "0x0001", "meaning": "CLK_GEN3_N: x1" },
+      { "reg": "0xf516", "value": "0x0005", "meaning": "MP6_MODE: output with pull-up" },
+      { "reg": "0xf517", "value": "0x0005", "meaning": "MP7_MODE: output with pull-up" },
+      { "reg": "0xf527", "value": "0x0001", "meaning": "MP7_WRITE: high" },
+      { "reg": "0xf784", "count": 4, "value": "0x0004", "meaning": "BCLK_OUT0..3_PIN: slow slew, low drive" },
+      { "reg": "0xf78c", "count": 4, "value": "0x0004", "meaning": "LRCLK_OUT0..3_PIN: slow slew, low drive" },
+      { "reg": "0xf796", "value": "0x0004", "meaning": "SDATA_OUT2_PIN: slow slew, low drive" },
+      { "reg": "0xf100", "value": "0x00a1", "meaning": "ASRC_INPUT0: SDATA_IN3 ch 40/41" },
+      { "reg": "0xf107", "value": "0x00a1", "meaning": "ASRC_INPUT7: SDATA_IN3 ch 40/41" },
+      { "reg": "0xf140", "value": "0x0001", "meaning": "ASRC_OUT_RATE0: match SDATA_OUT0" },
+      { "reg": "0xf147", "value": "0x0001", "meaning": "ASRC_OUT_RATE7: match SDATA_OUT0" },
+      { "reg": "0xf180", "count": 24, "value": "0x0002", "meaning": "SOUT_SOURCE0..23: DSP core outputs" },
+      { "reg": "0xf200", "value": "0x0001", "meaning": "SERIAL_BYTE_0_0: SDATA_IN0 TDM slave (FPGA pairs)" },
+      { "reg": "0xf204", "value": "0x0001", "meaning": "SERIAL_BYTE_1_0: SDATA_IN1 TDM slave (FPGA pairs)" },
+      { "reg": "0xf20c", "value": "0x6c00", "meaning": "SERIAL_BYTE_3_0: SDATA_IN3 I2S 24-bit slave" },
+      { "reg": "0xf210", "value": "0x0400", "meaning": "SERIAL_BYTE_4_0: SDATA_OUT0" },
+      { "reg": "0xf214", "value": "0x0400", "meaning": "SERIAL_BYTE_5_0: SDATA_OUT1" },
+      { "reg": "0xf218", "value": "0x0400", "meaning": "SERIAL_BYTE_6_0: SDATA_OUT2" },
+      { "reg": "0xf21c", "value": "0x0400", "meaning": "SERIAL_BYTE_7_0: SDATA_OUT3" },
+      { "reg": "0xf604", "value": "0x0001", "meaning": "SPDIF_RESTART: resume after relock" },
+      { "reg": "0xf401", "value": "0x0008", "meaning": "START_PULSE: LRCLK_IN0 frame rate" }
+    ]
+  },
+  "rate": 48000,
+  "step_db": 0.5,
+  "knobs": [],
+  "cells": []
+}

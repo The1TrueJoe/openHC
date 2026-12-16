@@ -25,3 +25,21 @@ config BR2_PACKAGE_ADAU1451_FW_PROGRAM
 	  ea3-openhc.json: register init, program and parameters. Empty:
 	  no file the device tree names, and the DSP is left as it
 	  comes up.
+
+config BR2_PACKAGE_ADAU1451_FW_PROFILE
+	string "DSP profile name (ea3, ea5, ...)"
+	default "ea3"
+	depends on BR2_PACKAGE_ADAU1451_FW
+	help
+	  Base profile JSON name in board/ea/common/firmware/dsp/adau1451/
+	  (builds adau1451-<profile>.bin and, when a program is given,
+	  adau1451-<profile>-openhc.bin from <profile>-openhc.json).
+
+config BR2_PACKAGE_ADAU1451_FW_DTSI
+	string "Device tree include holding control4,program-version"
+	default "ea-audio-dsp.dtsi"
+	depends on BR2_PACKAGE_ADAU1451_FW
+	help
+	  File under board/ea/common/kernel/arch/x86/boot/dts/ whose
+	  control4,program-version property is checked against the built
+	  program (ea-audio-dsp.dtsi on EA-3, ea-audio-fpga.dtsi on EA-5).
