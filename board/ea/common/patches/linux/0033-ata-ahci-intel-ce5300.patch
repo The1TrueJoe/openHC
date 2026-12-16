@@ -1,0 +1,39 @@
+ata: ahci: add Intel CE5300 (8086:0c82) and force PORTS_IMPL when zero
+
+Stock EA-5 OS 3.3.2 binds ahci to 00:0e.0 (8086:0c82, AHCI 1.3, 2 ports)
+and logs 'forcing PORTS_IMPL to 0x3'. Mainline libahci only fabricates
+an empty PI register for AHCI versions < 0x10300, which would leave both
+ports disabled as dummy ports on Linux 7.3.3. Register 0x0c82 with
+board_ahci_pcs_quirk and default saved_port_map to 0x3 when PI == 0.
+
+--- a/drivers/ata/ahci.c
++++ b/drivers/ata/ahci.c
+@@ -953,6 +953,10 @@
+ 	{
+ 		/* Elkhart Lake AHCI */
+ 		PCI_VDEVICE(INTEL, 0x4b63),
++		.driver_data = board_ahci_pcs_quirk,
++	}, {
++		/* Intel CE5300 AHCI (Control4 EA-5 eSATA) */
++		PCI_VDEVICE(INTEL, 0x0c82),
+ 		.driver_data = board_ahci_pcs_quirk,
+ 	}, {
+ 		/* JMicron JMB582/585: force 32-bit DMA (broken 64-bit implementation) */
+@@ -1722,6 +1726,17 @@
+ 	}
+ 
+ 	/*
++	 * Intel CE5300 reports AHCI 1.3 (vers == 0x10300) with HOST_PORTS_IMPL
++	 * left 0 by CEFDK; libahci only fabricates PI for vers < 0x10300.
++	 * Stock 3.12 logs "forcing PORTS_IMPL to 0x3" (2 SATA ports).
++	 */
++	if (pdev->vendor == PCI_VENDOR_ID_INTEL && pdev->device == 0x0c82 &&
++	    !readl(hpriv->mmio + HOST_PORTS_IMPL)) {
++		dev_info(&pdev->dev, "CE5300 AHCI: forcing PORTS_IMPL to 0x3\n");
++		hpriv->saved_port_map = 0x3;
++	}
++
++	/*
+ 	 * Temporary Marvell 6145 hack: PATA port presence
+ 	 * is asserted through the standard AHCI port
+ 	 * presence register, as bit 4 (counting from 0)
