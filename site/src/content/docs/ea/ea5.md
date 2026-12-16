@@ -11,23 +11,25 @@ a bigger IO panel and a different audio section. Board: **GARMADON MAIN BOARD,
 Wi-Fi) and `ea5-v2` (no radio). Everything else is the EA-5 model
 (`board/ea/ea5/`).
 
-**Nothing here has run on an EA-5 yet.** Everything below comes from Control4's
-GPL kernel (OS 3.3.1), the stock root filesystem (shared by every EA), the
-installation guide and photos of the board. The [bring-up](#bring-up) work list says
-what to confirm first.
+**EA-5 v1** (`type 3, rev 4`) persistently installs over SSH (`ohc-flash`) and
+boots openHC Linux 7.3.3 (`ohc_kexec=1`) with the audio FPGA, both ADAU1451
+DSPs, the IO-MCU, Wi-Fi, Bluetooth LE, Zigbee, SGX545 GPU, thermal/fan and
+writable `/dev/mtd0` verified on hardware (see [Measured on an EA-5 v1](#measured-on-an-ea-5-v1)).
+**EA-5 v2** has not been tested on hardware yet. The remaining items are tracked
+on [issue #128](https://github.com/The1TrueJoe/openHC/issues/128).
 
 ## Panel
 
 | | |
 |---|---|
 | IR | 8 jacks + front blaster + front receiver. **IR 1 and 2 are also serial 3 and 4** |
-| Serial | SERIAL 1/2: two DB9s with flow control, not on the IO-MCU |
+| Serial | SERIAL 1/2: two DB9s with flow control on internal CP2108 (`10c4:ea71`) `if01`/`if02` (`if00` is Zigbee, `if03` unused) |
 | Relays / contacts | 4 / 4 |
 | Network | ETHERNET IN + 4-port gigabit switch (BCM53125) |
 | Audio in | 2 stereo analog (AK5388), 2 coax S/PDIF |
 | Audio out | 2 stereo analog (AK4490 ×2), 2 coax S/PDIF, HDMI |
 | Storage | 1 USB, 1 eSATA |
-| Wi-Fi | V1: AR9462 mini-PCIe (ath9k). V2: optional USB adapter |
+| Wi-Fi / BT | V1: AR9462 mini-PCIe (`168c:0034`, `ath9k`, 2.4 + 5 GHz) + AR3012 USB Bluetooth (`0cf3:3004`, `ath3k`/`btusb`, BLE works). V2: no internal radio |
 
 ## GPIO
 
@@ -133,8 +135,28 @@ No EA-5 DSP program exists in openHC yet, so the DSPs are left as they come up.
 - **Combo jacks**: IR 1 / Serial 3 and IR 2 / Serial 4, see
   [combo jacks](/shared/io-mcu/#combo-jacks).
 
-Not done: an EA-5 DSP program, the DB9 serial ports, sample rates other than
-48 kHz, the port-to-jack map.
+Not done: an EA-5 DSP program, sample rates other than 48 kHz, physical
+audio jack and switch port-to-jack verification, eSATA (see below), and
+end-to-end return-to-stock verification.
+
+## Measured on an EA-5 v1
+
+Live measurements from one **EA-5 v1** (`GARMADON MAIN BOARD, 100-00257 rev C`,
+stock OS `3.3.2.651066-res` / kernel `3.12.74`, then installed over SSH with
+`ohc-flash` to openHC `2ea0f6e-dev`, Linux 7.3.3 `x86_64`, `ohc_kexec=1`):
+
+| Area | Verified fact |
+|---|---|
+| SoC & IDs | `Intel(R) Atom(TM) CPU CE5335 @ 1.60GHz` (2C/4T, flags `lm vmx ssse3`); `/proc/c4board`: `ea5`, type `3`, rev `4`; straps `0x34`; CEFDK `ninjago-36-36-36` (`09/14/22`) |
+| Secure boot | Stock `/proc/hostinfo` prints `Secure Boot: Enabled`, `Secure Firmware: Enabled`; DFX `01:0b.7` BAR0 `+0x60 = 0x018DB335` (bit 0 set). `install_ramboot` appends MFH item `[11]` cleanly (stock `count=11`, `0x91200` free, `0xa0f1c=0x01` → `0x00`) |
+| RAM & flash | 2048 MB DDR3; stock e820 reserves `0x0c800000–0x7fffffff` (identical to EA-3 v2); openHC `MemTotal: 1783388 kB` (`free -m`: 1741 MB total, 1649 MB available). eMMC `SEM08G` (`p1` 5.9 GB after growfs, `p2` 1 GB `recfs` untouched). SPI-NOR `S25FL128S` (16 MiB, 64 KiB erase) exposed as `/dev/mtd0` |
+| Audio FPGA | Stock `fpga_flash` reports **45T FPGA (`0x4028`)**, rev 7 (XCF16P PROM path for rev ≤ 4). `ea5-fpga` binds `02:00.0` `10ee:0007`: rev 7, 4080-byte blocks (`0x3fc` dwords), PCI-MSI IRQ 48 firing cleanly. `control`: `0x0d68b80c` playing vs `0x0d6ab80c` idle (`BIT(17)` DAC soft mute); `status = 0x000f0000` with no S/PDIF cable |
+| FPGA formats & matrix | Internal matrix loopback (`out0/1 ← in0/1`, 1 kHz/2 kHz at 48 kHz): `S16_LE`, `S24_3LE` (packed), and `S32_LE` (**24-bit left-justified**; right-justified input measures `-48.16 dB`, capture LSB always `0x00`) all loop back at `-0.00 dB`, `0.000%` THD+N on 24/32-bit. Gain scale confirmed: `0x30f` (783) = `0.00 dB`, `723` = `-6.00 dB`, `583` = `-20.00 dB`, `0` = mute (`-∞ dB`). Idle capture: `DEV=0` and `DEV=2` carry 24-bit analog ADC noise floor; `DEV=1` and `DEV=3` read zero (unlocked S/PDIF) |
+| DSPs & I²C | `i2c-3`: `0x38` and `0x39` both bind `adau1451_c4` with no errors (DSPs bypassed until an EA-5 DSP program exists). `i2c-0`: `0x48` `lm75` (bound), `0x68` `ds1339` RTC (unprobed under openHC; `rtc_cmos` provides `rtc0`), `0x74` (unprobed) |
+| USB-serial (CP2108) | `10c4:ea71` on internal EHCI `0000:01:0d.2` (rear USB is `0000:01:0d.1`, `gpio_oc=97`, `gpio_pwr=44`): `if00` = EM357 Zigbee (updated `4.7.2.0 → 6.7.8.0` EZSP v8 at 57600 baud, `zigbee-bridge` connected), `if01` = DB9 `RS-232 port 1`, `if02` = DB9 `RS-232 port 2`, `if03` = unused |
+| IO-MCU | Clean-room `openhc-1.0.0+30ff0493` flashed over `ttyS1` (8250_pci, 460800 baud), `27 of 27` pin entries applied, `online=1`; all 4 relays click; 4 open contacts read raw GPIO `0`; 9 IR emitters + receiver exposed; `ttyOHC0` `mode` toggles `ir ↔ serial` |
+| Radios, GPU, thermal | `ath9k` (`wlan0`) scans 2.4 GHz and 5 GHz; AR3012 (`0cf3:3004`, `01:0d.0`) loads `ath3k` firmware and `bluetooth-bridge` publishes live BLE scans; `powervr_sgx` (`SGX545 1.0.14`, `ukernel-v0.2.4`) + `ce5300-drm` + `ce5300-hdmi-audio` probe (monitor untested); `lm75` + `pwm-fan` + 6 front LEDs + `id-button` present; `e1000` fixed/rgmii 1 Gbps up (`b53_spi` `ohc.switch=1` untested) |
+| eSATA (`00:0e.0`) | Enumerates as **IDE mode `8086:0c80`** (`class 0x01018a`) under mainline Linux vs stock's **AHCI `8086:0c82`** (`class 0x010601`, `PORTS_IMPL=0x3`). Enabling eSATA needs both `CONFIG_ATA`/`CONFIG_SATA_AHCI` and the CE5300 SATA mode switch |
 
 ## Bring-up
 

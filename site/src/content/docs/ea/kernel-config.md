@@ -101,7 +101,8 @@ recoverable remotely.
 | ea3-v2 | proven 2026-08-31: `MemTotal` 190688 → 1807608 kB, ACPI clean, boots to userspace |
 | ea3-v1 | proven: a v1 EA3 has run the ea3-v2 image with this line durably (1.7 GB) |
 | ea1-v1 | the same line proven on an EA1 when `S00kexec` passed it (`MemTotal` ~176 MB → ~1.7 GB); in `CONFIG_CMDLINE` since #134, to be rechecked |
-| ea1-v2, ea1-v2-poe, ea5-v1, ea5-v2 | unverified |
+| ea5-v1 | proven 2026-12-16: same e820 split (`0x0c800000–0x7fffffff` reserved); `MemTotal` 1783388 kB (`free -m`: 1741 MB total), boots persistently through `S00kexec` |
+| ea1-v2, ea1-v2-poe, ea5-v2 | unverified |
 
 Without the reclaim an EA3 v1 boots with CEFDK's ~200 MB, too little to unpack
 the 166 MB RAM rootfs (`Initramfs unpacking failed: write error`, seen on a
