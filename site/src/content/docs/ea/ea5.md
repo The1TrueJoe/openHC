@@ -12,9 +12,12 @@ Wi-Fi) and `ea5-v2` (no radio). Everything else is the EA-5 model
 (`board/ea/ea5/`).
 
 **EA-5 v1** (`type 3, rev 4`) persistently installs over SSH (`ohc-flash`) and
-boots openHC Linux 7.3.3 (`ohc_kexec=1`) with the audio FPGA, both ADAU1451
-DSPs, the IO-MCU, Wi-Fi, Bluetooth LE, Zigbee, SGX545 GPU, thermal/fan and
-writable `/dev/mtd0` verified on hardware (see [Measured on an EA-5 v1](#measured-on-an-ea-5-v1)).
+boots openHC Linux 7.3.3 (`ohc_kexec=1`) with the audio FPGA (internal DMA and
+matrix loopback), both ADAU1451 I²C codecs, IO-MCU kernel driver, Wi-Fi,
+Bluetooth LE, LM75 sensor, SGX545/DRM probe and writable `/dev/mtd0` verified
+on hardware (see [Measured on an EA-5 v1](#measured-on-an-ea-5-v1)). CP2108
+Zigbee and DB9 serials, line-discipline `iod` discovery, and the LTC1695 fan
+driver are tracked in follow-up PRs (#239, #240, #243).
 **EA-5 v2** has not been tested on hardware yet. The remaining items are tracked
 on [issue #128](https://github.com/The1TrueJoe/openHC/issues/128).
 
@@ -135,10 +138,11 @@ No EA-5 DSP program exists in openHC yet, so the DSPs are left as they come up.
 - **Combo jacks**: IR 1 / Serial 3 and IR 2 / Serial 4, see
   [combo jacks](/shared/io-mcu/#combo-jacks).
 
-Not done: an LTC1695 fan driver (no active cooling yet — `pwm-2` does not
-drive the EA-5 v1 fan), an EA-5 DSP program, sample rates other than 48 kHz,
-physical audio jack and switch port-to-jack verification, eSATA (see below),
-and end-to-end return-to-stock verification.
+Not done: an LTC1695 fan driver (no active cooling yet, because `pwm-2` does
+not drive the EA-5 v1 fan; #243), CP2108 Zigbee/DB9 udev wiring (#240; physical
+DB9 loopback untested), an EA-5 DSP program, sample rates other than 48 kHz,
+physical audio jack, HDMI monitor and switch port-to-jack verification, eSATA
+(see below), and end-to-end return-to-stock verification.
 
 ## Measured on an EA-5 v1
 
@@ -154,14 +158,14 @@ stock OS `3.3.2.651066-res` / kernel `3.12.74`, then installed over SSH with
 | Audio FPGA | Stock `fpga_flash` reports **45T FPGA (`0x4028`)**, rev 7 (XCF16P PROM path for rev ≤ 4). `ea5-fpga` binds `02:00.0` `10ee:0007`: rev 7, 4080-byte blocks (`0x3fc` dwords), PCI-MSI IRQ 48 firing cleanly. `control`: `0x0d68b80c` playing vs `0x0d6ab80c` idle (`BIT(17)` DAC soft mute); `status = 0x000f0000` with no S/PDIF cable |
 | FPGA formats & matrix | Internal matrix loopback (`out0/1 ← in0/1`, 1 kHz/2 kHz at 48 kHz): `S16_LE`, `S24_3LE` (packed), and `S32_LE` (**24-bit left-justified**; right-justified input measures `-48.16 dB`, capture LSB always `0x00`) all loop back at `-0.00 dB`, `0.000%` THD+N on 24/32-bit. Gain scale confirmed: `0x30f` (783) = `0.00 dB`, `723` = `-6.00 dB`, `583` = `-20.00 dB`, `0` = mute (`-∞ dB`). Idle capture: `DEV=0` and `DEV=2` carry 24-bit analog ADC noise floor; `DEV=1` and `DEV=3` read zero (unlocked S/PDIF) |
 | DSPs & I²C | `i2c-3`: `0x38` and `0x39` both bind `adau1451_c4` with no errors (DSPs bypassed until an EA-5 DSP program exists). `i2c-0`: `0x48` `lm75` (bound), `0x68` `ds1339` RTC (unprobed; `rtc_cmos` provides `rtc0`), `0x74` **LTC1695 SMBus fan controller** (confirmed by stock `c4faultd.log` and live test) |
-| USB-serial (CP2108) | `10c4:ea71` on internal EHCI `0000:01:0d.2` (rear USB is `0000:01:0d.1`, `gpio_oc=97`, `gpio_pwr=44`): `if00` = EM357 Zigbee (updated `4.7.2.0 → 6.7.8.0` EZSP v8 at 57600 baud, `zigbee-bridge` connected), `if01` = DB9 `RS-232 port 1`, `if02` = DB9 `RS-232 port 2`, `if03` = unused |
+| USB-serial (CP2108) | `10c4:ea71` on internal EHCI `0000:01:0d.2` (rear USB is `0000:01:0d.1`, `gpio_oc=97`, `gpio_pwr=44`): `if00` = EM357 Zigbee (with #240 udev rule: updated `4.7.2.0 → 6.7.8.0` EZSP v8 at 57600 baud, `zigbee-bridge` formed a network), `if01` = DB9 `RS-232 port 1`, `if02` = DB9 `RS-232 port 2` (loopback untested), `if03` = unused |
 | IO-MCU | Clean-room `openhc-1.0.0+30ff0493` flashed over `ttyS1` (8250_pci, 460800 baud), `27 of 27` pin entries applied, `online=1`; all 4 relays click; 4 open contacts read raw GPIO `0`; 9 IR emitters + receiver exposed; `ttyOHC0` `mode` toggles `ir ↔ serial` |
-| Radios, GPU, thermal | `ath9k` (`wlan0`) scans 2.4 GHz and 5 GHz; AR3012 (`0cf3:3004`, `01:0d.0`) loads `ath3k` firmware and `bluetooth-bridge` publishes live BLE scans; `powervr_sgx` (`SGX545 1.0.14`, `ukernel-v0.2.4`) + `ce5300-drm` + `ce5300-hdmi-audio` probe (monitor untested); `lm75` + 6 front LEDs + `id-button` present; **fan is NOT on `pwm-2`** (100% PWM for 20 s had no effect) — it is driven by the **LTC1695** at `i2c-0 0x74` (writing `0x7f` spins it up, `0x00` stops it); `e1000` fixed/rgmii 1 Gbps up (`b53_spi` `ohc.switch=1` untested) |
+| Radios, GPU, thermal | `ath9k` (`wlan0`) scans 2.4 GHz and 5 GHz; AR3012 (`0cf3:3004`, `01:0d.0`) loads `ath3k` firmware and `bluetooth-bridge` publishes live BLE scans; `powervr_sgx` (`SGX545 1.0.14`, `ukernel-v0.2.4`) + `ce5300-drm` + `ce5300-hdmi-audio` probe (monitor untested); `lm75` + 6 front LEDs + `id-button` present; **fan is NOT on `pwm-2`** (100% PWM for 20 s had no effect): it is driven by the **LTC1695** at `i2c-0 0x74` (manual I²C `0x7f` spins it up, `0x00` stops it; no kernel driver merged yet); `e1000` fixed/rgmii 1 Gbps up (`b53_spi` `ohc.switch=1` untested) |
 | eSATA (`00:0e.0`) | Enumerates as **IDE mode `8086:0c80`** (`class 0x01018a`, PCI `MAP` reg `0x90 = 0x00`, `PCS` `0x92 = 0x8003`) under mainline Linux vs stock's **AHCI `8086:0c82`** (`class 0x010601`, `PORTS_IMPL=0x3`). Enabling eSATA needs a PCI early fixup (`0x90 |= 0x40`), `ahci.c` `saved_port_map = 0x3` (mainline `libahci` only fabricates `PI` for `vers < 0x10300`), and modular `CONFIG_ATA`/`CONFIG_SATA_AHCI` |
 
 ## Bring-up
 
 The work list (identity and boot, the audio FPGA, the DSPs, the switch, the
 IO-MCU, the DB9 serial ports and the rest) is
-[issue #128](https://github.com/The1TrueJoe/openHC/issues/128). Netboot first:
-it writes nothing.
+[issue #128](https://github.com/The1TrueJoe/openHC/issues/128). On an untested
+revision (such as EA-5 v2), netboot first so nothing is written.

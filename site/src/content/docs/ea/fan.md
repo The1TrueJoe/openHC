@@ -85,7 +85,7 @@ EA-1's, which isn't confirmed by ear yet.
 The EA-5 v1's fan is not on PWM channel 2 either (driving `pwm-2` at 100% does
 nothing, and there is no AD5246 at `0x2e`). Stock `c4faultd.log` selects the
 **LTC1695** path, and an LTC1695 sits at **`i2c-0` `0x74`** (confirmed by ear
-on an EA-5 v1, 2026-12-16: SMBus send byte `0x7f` — boost + 63/63 — starts the
+on an EA-5 v1, 2026-12-16: SMBus send byte `0x7f` (boost + 63/63) starts the
 fan and `0x00` stops it; status read returns `0x00`). openHC does not yet ship
 an LTC1695 driver, so `ea5-v1` inherits `ea.dtsi`'s no-op `pwm-fan` until one
 lands (#128).
