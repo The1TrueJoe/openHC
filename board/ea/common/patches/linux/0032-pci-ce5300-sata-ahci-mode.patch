@@ -1,43 +1,57 @@
 PCI: switch Intel CE5300 SATA (8086:0c80) from IDE to AHCI mode
 
 On the Control4 EA-5 v1 booted via CEFDK bootlinux, PCI 00:0e.0 comes up
-as 8086:0c80 (IDE, class 0x01018a, MAP 0x90 = 0x00, PCS 0x92 = 0x8003)
-instead of 8086:0c82 (AHCI, class 0x010601) as seen on stock OS 3.3.2.
-Switch MAP[7:6] to 01b in an early fixup (gated on CONFIG_ATA/MODULE)
-before pci_read_bases() sizes BAR5.
+as 8086:0c80 (IDE, class 0x01018a, MAP 0x90 = 0x00, PCS 0x92 = 0x8003,
+BAR5 = io 0xe000) instead of 8086:0c82 (AHCI, class 0x010601). Disable
+IO/MEM decode across MAP[7:6] = 01b, clear stale I/O BAR5, verify
+readback before updating pdev, and register RESUME_EARLY on 0x0c82.
 
 --- a/drivers/pci/quirks.c
 +++ b/drivers/pci/quirks.c
-@@ -1889,6 +1889,32 @@
+@@ -1889,6 +1889,46 @@
  DECLARE_PCI_FIXUP_RESUME_EARLY(PCI_VENDOR_ID_JMICRON, PCI_DEVICE_ID_JMICRON_JMB366, quirk_jmicron_ata);
  DECLARE_PCI_FIXUP_RESUME_EARLY(PCI_VENDOR_ID_JMICRON, PCI_DEVICE_ID_JMICRON_JMB368, quirk_jmicron_ata);
  DECLARE_PCI_FIXUP_RESUME_EARLY(PCI_VENDOR_ID_JMICRON, PCI_DEVICE_ID_JMICRON_JMB369, quirk_jmicron_ata);
 +
 +/*
 + * Intel CE5300 (00:0e.0) comes out of CEFDK autoscript bootlinux in legacy IDE
-+ * mode (8086:0c80, class 0x01018a, MAP reg 0x90 = 0x00, PCS 0x92 = 0x8003).
-+ * Set MAP[7:6] = 01b before BAR sizing so it switches to AHCI (8086:0c82,
-+ * class 0x010601), matching the stock Control4 kernel.
++ * mode (8086:0c80, class 0x01018a, MAP reg 0x90 = 0x00, BAR5 = io 0xe000).
++ * Disable decode across the MAP[7:6] = 01b transition, clear stale I/O BAR5 so
++ * PCI realloc assigns a clean 2 KB MMIO ABAR, and verify readback before
++ * mutating pdev->device/class. Register RESUME_EARLY on 0x0c82 because
++ * pdev->device is already updated after boot.
 + */
 +static void quirk_intel_ce5300_sata_ahci(struct pci_dev *pdev)
 +{
-+	u8 map;
-+	u16 did;
++	u16 cmd, did;
 +	u32 class;
++	u8 map;
 +
 +	pci_read_config_byte(pdev, 0x90, &map);
-+	if ((map & 0xc0) != 0x40) {
-+		pci_write_config_byte(pdev, 0x90, (map & ~0xc0) | 0x40);
-+		pci_read_config_word(pdev, PCI_DEVICE_ID, &did);
-+		pci_read_config_dword(pdev, PCI_CLASS_REVISION, &class);
++	if ((map & 0xc0) == 0x40)
++		return;
++
++	pci_read_config_word(pdev, PCI_COMMAND, &cmd);
++	pci_write_config_word(pdev, PCI_COMMAND,
++			      cmd & ~(PCI_COMMAND_IO | PCI_COMMAND_MEMORY));
++	pci_write_config_byte(pdev, 0x90, (map & ~0xc0) | 0x40);
++	pci_read_config_word(pdev, PCI_DEVICE_ID, &did);
++	pci_read_config_dword(pdev, PCI_CLASS_REVISION, &class);
++	if (did == 0x0c82 && (class >> 8) == PCI_CLASS_STORAGE_SATA_AHCI) {
++		pci_write_config_dword(pdev, PCI_BASE_ADDRESS_5, 0);
 +		pdev->device = did;
 +		pdev->class = class >> 8;
 +		pci_info(pdev, "CE5300 SATA switched to AHCI (id=%04x class=%06x)\n",
 +			 pdev->device, pdev->class);
++	} else {
++		pci_write_config_word(pdev, PCI_COMMAND, cmd);
++		pci_warn(pdev, "CE5300 SATA AHCI switch ignored (map=%02x id=%04x class=%06x)\n",
++			 map, did, class >> 8);
 +	}
 +}
 +DECLARE_PCI_FIXUP_EARLY(PCI_VENDOR_ID_INTEL, 0x0c80, quirk_intel_ce5300_sata_ahci);
 +DECLARE_PCI_FIXUP_RESUME_EARLY(PCI_VENDOR_ID_INTEL, 0x0c80, quirk_intel_ce5300_sata_ahci);
++DECLARE_PCI_FIXUP_RESUME_EARLY(PCI_VENDOR_ID_INTEL, 0x0c82, quirk_intel_ce5300_sata_ahci);
  
  #endif
  
