@@ -1,0 +1,26 @@
+ASoC: sigmadsp: honor component->name_prefix when adding controls
+
+sigmadsp_alloc_control() calls snd_ctl_new1(&template, sigmadsp)
+directly, ignoring sigmadsp->component->name_prefix. On multi-DSP cards
+such as the Control4 EA-5 (two ADAU1451 aux codecs with
+sound-name-prefix = "Zone 1" and "Zone 2" sharing one firmware), the
+second DSP's controls collide with -EBUSY.
+
+Use snd_soc_cnew() (already declared in <sound/soc.h>), which prepends
+name_prefix when set, preserves struct sigmadsp * as private data, and
+keeps snd_ctl_new1()'s control-name truncation warning intact.
+
+Signed-off-by: Aviv Grafi <9549050+agrafi@users.noreply.github.com>
+
+--- a/sound/soc/codecs/sigmadsp.c
++++ b/sound/soc/codecs/sigmadsp.c
+@@ -649,7 +649,8 @@
+ 	if (!sigmadsp_samplerate_valid(ctrl->samplerates, samplerate_mask))
+ 		template.access |= SNDRV_CTL_ELEM_ACCESS_INACTIVE;
+ 
+-	kcontrol = snd_ctl_new1(&template, sigmadsp);
++	kcontrol = snd_soc_cnew(&template, sigmadsp, NULL,
++				sigmadsp->component->name_prefix);
+ 	if (!kcontrol)
+ 		return -ENOMEM;
+ 
