@@ -7,7 +7,8 @@
 //!
 //! The KERNEL runs the fan. The board's device tree makes it a pwm-fan (hwmon
 //! `pwmfan`, thermal cooling device `pwm-fan`), or on the EA-3 v2 an iio-fan
-//! (`iiofan`, `iio-fan`), in a thermal zone whose trips are the fan curve, and
+//! (`iiofan`, `iio-fan`), or on the EA-5 v1 an LTC1695 (`ltc1695`, `ltc1695-fan`),
+//! in a thermal zone whose trips are the fan curve, and
 //! the zone's step_wise governor moves it. So there is no daemon to talk to,
 //! only the kernel's own files:
 //!

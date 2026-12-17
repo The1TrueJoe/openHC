@@ -8,9 +8,10 @@
  *                       bit  [6]   = BOOST (250 ms full-Vcc start-up pulse)
  *   SMBus Receive Byte: bit  [0]   = OC (overcurrent), bit [1] = THE (overtemp)
  *
- * Exposes hwmon "ltc1695" (pwm1 0..255) and thermal cooling device
- * "ltc1695-fan" using standard DT `cooling-levels`, matching pwm-fan and
- * sysmond's fan contract.
+ * Exposes hwmon "ltc1695" (pwm1 0..255, pwm1_enable, fan1_fault) and thermal
+ * cooling device "ltc1695-fan" using standard DT `cooling-levels`, matching
+ * pwm-fan's fail-safe contract (starts at max speed until the thermal zone
+ * binds and steps it down) and sysmond's fan interface.
  */
 
 #include <linux/bits.h>
@@ -18,6 +19,7 @@
 #include <linux/err.h>
 #include <linux/hwmon.h>
 #include <linux/i2c.h>
+#include <linux/lockdep.h>
 #include <linux/math.h>
 #include <linux/minmax.h>
 #include <linux/module.h>
@@ -30,45 +32,49 @@
 #define LTC1695_DAC_MAX		63
 #define LTC1695_BOOST		BIT(6)
 #define LTC1695_PWM_MAX		255
+#define LTC1695_STAT_OC		BIT(0)
+#define LTC1695_STAT_THE	BIT(1)
+#define LTC1695_STAT_FAULT	(LTC1695_STAT_OC | LTC1695_STAT_THE)
 
 struct ltc1695_data {
 	struct i2c_client *client;
-	struct mutex lock;
+	struct mutex lock;	/* guards I2C writes and pwm/dac/state/faulted */
 	unsigned int pwm;
 	u8 dac;
+	bool faulted;
 	unsigned int state;
 	unsigned int max_state;
 	unsigned int *cooling_levels;
 };
 
-static int ltc1695_set_pwm(struct ltc1695_data *data, unsigned int pwm)
+static int ltc1695_set_pwm_locked(struct ltc1695_data *data, unsigned int pwm)
 {
 	u8 dac, cmd;
 	int ret;
 
+	lockdep_assert_held(&data->lock);
 	if (pwm > LTC1695_PWM_MAX)
 		return -EINVAL;
 
 	dac = pwm ? max_t(u8, 1, DIV_ROUND_CLOSEST(pwm * LTC1695_DAC_MAX,
 						   LTC1695_PWM_MAX)) : 0;
-
-	mutex_lock(&data->lock);
-	/* Issue a 250 ms start-up boost pulse when starting from a stop. */
-	cmd = (dac && !data->dac) ? (dac | LTC1695_BOOST) : dac;
+	/* Issue a 250 ms full-Vcc boost pulse when starting from stop or fault. */
+	cmd = (dac && (!data->dac || data->faulted)) ? (dac | LTC1695_BOOST) : dac;
 	ret = i2c_smbus_write_byte(data->client, cmd);
 	if (!ret) {
 		data->pwm = pwm;
 		data->dac = dac;
+		data->faulted = false;
 	}
-	mutex_unlock(&data->lock);
-
 	return ret;
 }
 
-static void ltc1695_update_state(struct ltc1695_data *data, unsigned int pwm)
+static void ltc1695_update_state_locked(struct ltc1695_data *data,
+					unsigned int pwm)
 {
 	unsigned int i;
 
+	lockdep_assert_held(&data->lock);
 	if (!data->cooling_levels)
 		return;
 	for (i = 0; i < data->max_state; i++) {
@@ -86,6 +92,8 @@ static umode_t ltc1695_is_visible(const void *drvdata,
 		return 0644;
 	if (type == hwmon_pwm && attr == hwmon_pwm_enable)
 		return 0444;
+	if (type == hwmon_fan && attr == hwmon_fan_fault)
+		return 0444;
 	return 0;
 }
 
@@ -93,20 +101,42 @@ static int ltc1695_read(struct device *dev, enum hwmon_sensor_types type,
 			u32 attr, int channel, long *val)
 {
 	struct ltc1695_data *data = dev_get_drvdata(dev);
+	int st;
+
+	if (type == hwmon_fan && attr == hwmon_fan_fault) {
+		mutex_lock(&data->lock);
+		st = i2c_smbus_read_byte(data->client);
+		if (st >= 0) {
+			bool fault = !!(st & LTC1695_STAT_FAULT);
+
+			if (fault)
+				data->faulted = true;
+			*val = fault;
+			st = 0;
+		}
+		mutex_unlock(&data->lock);
+		return st;
+	}
 
 	if (type != hwmon_pwm)
 		return -EOPNOTSUPP;
 
+	mutex_lock(&data->lock);
 	switch (attr) {
 	case hwmon_pwm_input:
 		*val = data->pwm;
-		return 0;
+		st = 0;
+		break;
 	case hwmon_pwm_enable:
-		*val = 1;
-		return 0;
+		*val = data->cooling_levels ? 2 : 1;
+		st = 0;
+		break;
 	default:
-		return -EOPNOTSUPP;
+		st = -EOPNOTSUPP;
+		break;
 	}
+	mutex_unlock(&data->lock);
+	return st;
 }
 
 static int ltc1695_write(struct device *dev, enum hwmon_sensor_types type,
@@ -120,9 +150,11 @@ static int ltc1695_write(struct device *dev, enum hwmon_sensor_types type,
 	if (val < 0 || val > LTC1695_PWM_MAX)
 		return -EINVAL;
 
-	ret = ltc1695_set_pwm(data, val);
+	mutex_lock(&data->lock);
+	ret = ltc1695_set_pwm_locked(data, val);
 	if (!ret)
-		ltc1695_update_state(data, val);
+		ltc1695_update_state_locked(data, val);
+	mutex_unlock(&data->lock);
 	return ret;
 }
 
@@ -134,6 +166,7 @@ static const struct hwmon_ops ltc1695_hwmon_ops = {
 
 static const struct hwmon_channel_info * const ltc1695_info[] = {
 	HWMON_CHANNEL_INFO(pwm, HWMON_PWM_INPUT | HWMON_PWM_ENABLE),
+	HWMON_CHANNEL_INFO(fan, HWMON_F_FAULT),
 	NULL
 };
 
@@ -156,7 +189,9 @@ static int ltc1695_get_cur_state(struct thermal_cooling_device *cdev,
 {
 	struct ltc1695_data *data = cdev->devdata;
 
+	mutex_lock(&data->lock);
 	*state = data->state;
+	mutex_unlock(&data->lock);
 	return 0;
 }
 
@@ -164,16 +199,20 @@ static int ltc1695_set_cur_state(struct thermal_cooling_device *cdev,
 				 unsigned long state)
 {
 	struct ltc1695_data *data = cdev->devdata;
-	int ret;
+	unsigned int target;
+	int ret = 0;
 
 	if (state > data->max_state)
 		return -EINVAL;
-	if (state == data->state)
-		return 0;
 
-	ret = ltc1695_set_pwm(data, data->cooling_levels[state]);
-	if (!ret)
-		data->state = state;
+	target = data->cooling_levels[state];
+	mutex_lock(&data->lock);
+	if (data->state != state || data->pwm != target) {
+		ret = ltc1695_set_pwm_locked(data, target);
+		if (!ret)
+			data->state = state;
+	}
+	mutex_unlock(&data->lock);
 	return ret;
 }
 
@@ -187,9 +226,12 @@ static int ltc1695_parse_cooling(struct device *dev, struct ltc1695_data *data)
 {
 	int count, i, ret;
 
+	if (!device_property_present(dev, "cooling-levels"))
+		return 0;
+
 	count = device_property_count_u32(dev, "cooling-levels");
 	if (count <= 0)
-		return 0;
+		return count ? count : -EINVAL;
 
 	data->cooling_levels = devm_kcalloc(dev, count,
 					    sizeof(*data->cooling_levels),
@@ -205,9 +247,20 @@ static int ltc1695_parse_cooling(struct device *dev, struct ltc1695_data *data)
 	for (i = 0; i < count; i++) {
 		if (data->cooling_levels[i] > LTC1695_PWM_MAX)
 			return -EINVAL;
+		if (i > 0 && data->cooling_levels[i] < data->cooling_levels[i - 1])
+			return -EINVAL;
 	}
 	data->max_state = count - 1;
 	return 0;
+}
+
+static void ltc1695_stop(void *ptr)
+{
+	struct ltc1695_data *data = ptr;
+
+	mutex_lock(&data->lock);
+	ltc1695_set_pwm_locked(data, 0);
+	mutex_unlock(&data->lock);
 }
 
 static int ltc1695_probe(struct i2c_client *client)
@@ -215,10 +268,10 @@ static int ltc1695_probe(struct i2c_client *client)
 	struct device *dev = &client->dev;
 	struct ltc1695_data *data;
 	struct device *hwmon;
+	unsigned int initial_pwm;
 	int ret;
 
-	if (!i2c_check_functionality(client->adapter,
-				     I2C_FUNC_SMBUS_BYTE))
+	if (!i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_BYTE))
 		return -EOPNOTSUPP;
 
 	/* Confirm the chip answers before registering hwmon/cooling devices. */
@@ -231,15 +284,31 @@ static int ltc1695_probe(struct i2c_client *client)
 		return -ENOMEM;
 
 	data->client = client;
-	mutex_init(&data->lock);
+	data->faulted = !!(ret & LTC1695_STAT_FAULT);
+	ret = devm_mutex_init(dev, &data->lock);
+	if (ret)
+		return ret;
 	i2c_set_clientdata(client, data);
 
 	ret = ltc1695_parse_cooling(dev, data);
 	if (ret)
 		return ret;
 
-	/* Start off; the thermal zone governor ramps up above the first trip. */
-	ret = ltc1695_set_pwm(data, 0);
+	/*
+	 * Fail-safe: hold the fan at its top cooling level until the thermal
+	 * zone binds and steps it down (matching pwm-fan; a failed sensor
+	 * leaves the board cooled rather than silently uncooled).
+	 */
+	initial_pwm = data->cooling_levels ? data->cooling_levels[data->max_state]
+					   : LTC1695_PWM_MAX;
+	mutex_lock(&data->lock);
+	ret = ltc1695_set_pwm_locked(data, initial_pwm);
+	data->state = data->max_state;
+	mutex_unlock(&data->lock);
+	if (ret)
+		return ret;
+
+	ret = devm_add_action_or_reset(dev, ltc1695_stop, data);
 	if (ret)
 		return ret;
 
@@ -266,7 +335,7 @@ static void ltc1695_shutdown(struct i2c_client *client)
 	struct ltc1695_data *data = i2c_get_clientdata(client);
 
 	if (data)
-		ltc1695_set_pwm(data, 0);
+		ltc1695_stop(data);
 }
 
 static const struct of_device_id ltc1695_of_match[] = {
