@@ -1,6 +1,6 @@
 ################################################################################
 #
-# adau1451-fw — openHC's SigmaDSP firmware file for the EA3's ADAU1451
+# adau1451-fw — openHC's SigmaDSP firmware file for EA ADAU1451 boards
 #
 # The build rule for THIS folder: firmware generated into the image from its
 # source here, not a package (external.mk includes firmware/*/*/*.mk). Built
@@ -46,16 +46,20 @@ define ADAU1451_FW_INSTALL_TARGET_CMDS
 endef
 
 ifneq ($(ADAU1451_FW_PROGRAM),)
-# "<cell> <value>" from the device tree's control4,program-version.
-ADAU1451_FW_DT_VERSION = $(shell sed -n 's/.*control4,program-version = <\(.*\)>;.*/\1/p' \
-	$(BR2_EXTERNAL_OPENHC_PATH)/ea/common/kernel/arch/x86/boot/dts/$(ADAU1451_FW_DTSI) | head -n1)
+# Require exactly one unique "<cell> <value>" across the DTSI (catches both
+# missing properties and version skew between dual DSP nodes on EA-5).
+ADAU1451_FW_DTSI_PATH = $(BR2_EXTERNAL_OPENHC_PATH)/ea/common/kernel/arch/x86/boot/dts/$(ADAU1451_FW_DTSI)
 
 define ADAU1451_FW_BUILD_OPENHC
+	set -e; \
+	v=$$(sed -n 's/.*control4,program-version = <\(.*\)>;.*/\1/p' "$(ADAU1451_FW_DTSI_PATH)" | sort -u); \
+	n=$$(printf '%s\n' "$$v" | grep -c . || true); \
+	[ "$$n" -eq 1 ] || { echo "adau1451-fw: expected 1 unique control4,program-version in $(ADAU1451_FW_DTSI), got $$n" >&2; exit 1; }; \
 	python3 $(@D)/mkfw.py $(@D)/$(ADAU1451_FW_PROFILE)-openhc.json \
 		$(@D)/adau1451-$(ADAU1451_FW_PROFILE)-openhc.bin \
 		--program $(ADAU1451_FW_PROGRAM)/program.txt \
 		--params $(ADAU1451_FW_PROGRAM)/params.json \
-		--expect-version "$(ADAU1451_FW_DT_VERSION)"
+		--expect-version "$$v"
 endef
 ADAU1451_FW_POST_BUILD_HOOKS += ADAU1451_FW_BUILD_OPENHC
 

@@ -1,5 +1,5 @@
 config BR2_PACKAGE_ADAU1451_FW
-	bool "adau1451-fw (EA3 DSP firmware)"
+	bool "adau1451-fw (EA ADAU1451 DSP firmware)"
 	help
 	  openHC's SigmaDSP firmware file for the EA3's ADAU1451, built
 	  from board/ea/common/firmware/dsp/adau1451/ea3.json: the filter
