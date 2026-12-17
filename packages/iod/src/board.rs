@@ -9,7 +9,7 @@
 //!
 //! - the model is the device tree's `model`;
 //! - an IO microcontroller has compatible `control4,io-mcu`, either as a
-//!   serdev device (ACPI table on the HC-800) or as a root device-tree node
+//!   serdev device (ACPI on HC-800, DT on HC-250) or as a root device-tree node
 //!   (EA line discipline), and gpio-ohc-iomcu publishes what its node declares
 //!   at [`IOMCU_SYSFS`] — before the part even answers;
 //! - native GPIO IO (the IO Extender) is the lines its device tree names
@@ -271,7 +271,7 @@ fn device_compatibles(dev: &Path) -> Vec<String> {
     })
 }
 
-/// The io-mcu's compatibles from a serdev bus directory (HC-800), if present.
+/// The io-mcu's compatibles from a serdev bus directory (HC-800, HC-250), if present.
 fn iomcu_node(serdev: &Path) -> Option<Vec<String>> {
     std::fs::read_dir(serdev).ok()?.flatten().find_map(|d| {
         let c = device_compatibles(&d.path());
@@ -279,11 +279,27 @@ fn iomcu_node(serdev: &Path) -> Option<Vec<String>> {
     })
 }
 
-/// The io-mcu's compatibles from a root device-tree node (EA line discipline,
-/// `/proc/device-tree/io-mcu/compatible`), if present.
+/// True unless the device-tree node carries a `status` other than `okay`/`ok`
+/// (matches the kernel's `of_device_is_available`).
+fn dt_node_available(node: &Path) -> bool {
+    match std::fs::read(node.join("status")) {
+        Ok(b) => matches!(
+            String::from_utf8_lossy(&b).trim_end_matches('\0').trim(),
+            "okay" | "ok" | ""
+        ),
+        Err(_) => true,
+    }
+}
+
+/// The io-mcu's compatibles from an enabled root device-tree node (EA line
+/// discipline, `/proc/device-tree/io-mcu/compatible`), if present.
 fn dt_iomcu_node(dt: &Path) -> Option<Vec<String>> {
     std::fs::read_dir(dt).ok()?.flatten().find_map(|d| {
-        let c = compat_file(&d.path().join("compatible"))?;
+        let p = d.path();
+        if !dt_node_available(&p) {
+            return None;
+        }
+        let c = compat_file(&p.join("compatible"))?;
         c.iter().any(|s| s == IOMCU_COMPATIBLE).then_some(c)
     })
 }
@@ -685,6 +701,9 @@ mod tests {
             b"control4,tm4c1231d5-io-mcu\0control4,io-mcu\0",
         )
         .unwrap();
+        std::fs::write(dir.join("io-mcu/status"), b"disabled\0").unwrap();
+        assert_eq!(dt_iomcu_node(&dir), None);
+        std::fs::write(dir.join("io-mcu/status"), b"okay\0").unwrap();
         let found = dt_iomcu_node(&dir);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(
