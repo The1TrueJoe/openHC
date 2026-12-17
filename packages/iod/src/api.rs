@@ -349,9 +349,11 @@ async fn jack_put(State(c): Ctx, Path(jack): Path<u8>, Json(req): Json<JackReq>)
     let Some(uart) = port.uart else {
         return fault_response(Fault::NoSuch(format!("jack {jack} is not a combo jack")));
     };
-    if mode == crate::jack::Mode::Ir {
-        c.serial.close(index);
-    }
+    let _closing = if mode == crate::jack::Mode::Ir {
+        Some(c.serial.close(index).await)
+    } else {
+        None
+    };
     if let Err(f) = crate::jack::set(uart, mode) {
         return fault_response(f);
     }
