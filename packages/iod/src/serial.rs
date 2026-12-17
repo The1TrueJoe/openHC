@@ -13,11 +13,12 @@
 //! New arrivals get the recent scrollback replayed, so joining a session mid-way
 //! does not mean staring at a blank screen until the far end says something.
 use crate::events::Bus;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::io::unix::AsyncFd;
 use serde_json::json;
 use tokio::sync::{broadcast, mpsc};
@@ -111,17 +112,39 @@ struct Entry {
     task: tokio::task::JoinHandle<()>,
 }
 
+/// Blocks `Hub::session` from reopening a port while a caller is finishing a
+/// mode switch (e.g. combo jack returning to IR) after `Hub::close`.
+pub struct CloseGuard<'a> {
+    hub: &'a Hub,
+    index: usize,
+}
+
+impl Drop for CloseGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut c) = self.hub.closing.lock() {
+            c.remove(&self.index);
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Hub {
     ports: Mutex<HashMap<usize, Entry>>,
+    closing: Mutex<HashSet<usize>>,
 }
 
 impl Hub {
     /// Get the session for a port, starting it if this is the first caller.
     pub fn session(&self, index: usize, dev: &str, baud: u32, bus: &Bus) -> io::Result<Arc<Session>> {
+        if self.closing.lock().unwrap().contains(&index) {
+            return Err(io::Error::from_raw_os_error(libc::EBUSY));
+        }
         let mut ports = self.ports.lock().unwrap();
         if let Some(e) = ports.get(&index) {
-            return Ok(e.sess.clone());
+            if !e.task.is_finished() {
+                return Ok(e.sess.clone());
+            }
+            ports.remove(&index);
         }
         let (rx_tx, _) = broadcast::channel::<Vec<u8>>(256);
         let (tx_tx, tx_rx) = mpsc::unbounded_channel::<Vec<u8>>();
@@ -155,15 +178,20 @@ impl Hub {
     }
 
     /// Close a port's session, if it has one, and wait for its pump task to
-    /// drop the fd. A caller switching a combo jack back to IR immediately
-    /// after this would otherwise race the pump (guaranteed on a current-thread
-    /// runtime) and hit EBUSY from the kernel.
-    pub async fn close(&self, index: usize) {
+    /// drop the fd. The returned guard keeps `session()` from reopening the
+    /// port until the caller finishes switching the jack back to IR.
+    pub async fn close(&self, index: usize) -> CloseGuard<'_> {
+        self.closing.lock().unwrap().insert(index);
+        let guard = CloseGuard { hub: self, index };
         let entry = self.ports.lock().unwrap().remove(&index);
-        if let Some(e) = entry {
+        if let Some(mut e) = entry {
             e.sess.stop.notify_one();
-            let _ = e.task.await;
+            if tokio::time::timeout(Duration::from_millis(500), &mut e.task).await.is_err() {
+                e.task.abort();
+                let _ = e.task.await;
+            }
         }
+        guard
     }
 }
 
@@ -182,6 +210,7 @@ async fn pump(
     let mut buf = [0u8; 2048];
     loop {
         tokio::select! {
+            biased;
             _ = sess.stop.notified() => {
                 let _ = sess.rx.send(format!("\r\n[iod] {} closed\r\n", sess.dev).into_bytes());
                 return;
@@ -209,9 +238,30 @@ async fn pump(
             Some(w) = tx_rx.recv() => {
                 let mut b = &w[..];
                 while !b.is_empty() {
-                    let Ok(mut g) = afd.writable().await else { return };
+                    let mut g = tokio::select! {
+                        biased;
+                        _ = sess.stop.notified() => {
+                            let _ = sess.rx.send(format!("\r\n[iod] {} closed\r\n", sess.dev).into_bytes());
+                            return;
+                        }
+                        r = afd.writable() => match r {
+                            Ok(g) => g,
+                            Err(_) => return,
+                        },
+                    };
                     let n = unsafe { libc::write(g.get_inner().as_raw_fd(), b.as_ptr() as *const _, b.len()) };
-                    if n > 0 { b = &b[n as usize..]; } else { g.clear_ready(); }
+                    if n > 0 {
+                        b = &b[n as usize..];
+                    } else if n < 0 {
+                        let err = io::Error::last_os_error();
+                        if err.kind() == io::ErrorKind::WouldBlock {
+                            g.clear_ready();
+                        } else if err.kind() != io::ErrorKind::Interrupted {
+                            return;
+                        }
+                    } else {
+                        return;
+                    }
                 }
             }
             r = afd.readable() => {
@@ -301,4 +351,69 @@ pub fn open_serial(dev: &str, baud: u32) -> io::Result<RawFd> {
         libc::tcflush(fd, libc::TCIOFLUSH);
     }
     Ok(fd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nb_pipe() -> (RawFd, RawFd) {
+        let mut fds = [0i32; 2];
+        assert_eq!(unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, fds.as_mut_ptr()) }, 0);
+        for fd in fds {
+            unsafe {
+                let fl = libc::fcntl(fd, libc::F_GETFL);
+                libc::fcntl(fd, libc::F_SETFL, fl | libc::O_NONBLOCK);
+            }
+        }
+        (fds[0], fds[1])
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn close_drops_fd_even_when_tx_is_blocked() {
+        let (rd, wr) = nb_pipe();
+        // Fill pipe so the pump's next write hits EAGAIN and waits on writable().
+        let fill = [0x41u8; 4096];
+        loop {
+            let n = unsafe { libc::write(wr, fill.as_ptr() as *const _, fill.len()) };
+            if n <= 0 { break; }
+        }
+        let (rx_tx, _) = broadcast::channel::<Vec<u8>>(16);
+        let (tx_tx, tx_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        let (re_tx, re_rx) = mpsc::unbounded_channel::<u32>();
+        let sess = Arc::new(Session {
+            index: 0,
+            dev: "test-pipe".into(),
+            baud: AtomicU32::new(115200),
+            rx: rx_tx,
+            tx: tx_tx,
+            reopen: re_tx,
+            scrollback: Mutex::new(VecDeque::new()),
+            clients: AtomicUsize::new(0),
+            dtr: AtomicBool::new(true),
+            rts: AtomicBool::new(true),
+            stop: tokio::sync::Notify::new(),
+        });
+        let bus = Bus::new();
+        let hub = Hub::default();
+        let task = tokio::spawn(pump(sess.clone(), wr, tx_rx, re_rx, bus.clone()));
+        hub.ports.lock().unwrap().insert(0, Entry { sess: sess.clone(), task });
+        // Queue a write that cannot drain while rd stays unread.
+        sess.write(vec![0x42; 64]);
+        tokio::task::yield_now().await;
+
+        let guard = hub.close(0).await;
+        // Reopening while the CloseGuard is live is rejected with EBUSY.
+        let err = hub.session(0, "/dev/null", 115200, &bus).err().unwrap();
+        assert_eq!(err.raw_os_error(), Some(libc::EBUSY));
+        // The write end must already be closed: draining rd yields EOF (0).
+        let mut sink = [0u8; 4096];
+        loop {
+            let n = unsafe { libc::read(rd, sink.as_mut_ptr() as *mut _, sink.len()) };
+            if n == 0 { break; }
+            assert!(n > 0, "expected EOF (write fd closed), got {n}");
+        }
+        drop(guard);
+        unsafe { libc::close(rd); }
+    }
 }
