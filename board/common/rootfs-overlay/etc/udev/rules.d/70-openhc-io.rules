@@ -49,10 +49,11 @@ SUBSYSTEM=="lirc", PROGRAM="/usr/bin/ohc-udev-name lirc %k", SYMLINK+="ohc/%c"
 SUBSYSTEM=="tty", ENV{OHC_SERIAL}=="?*", SYMLINK+="ohc/serial/$env{OHC_SERIAL}"
 SUBSYSTEM=="tty", ENV{OHC_RADIO}=="?*", SYMLINK+="$env{OHC_RADIO} ohc/radio/$env{OHC_RADIO}"
 
-# MCU-routed serial ports: gpio-ohc-iomcu's /dev/ttyOHC<n>, numbered from 1.
-# No board has host user ports as well; one that did would number them here.
-SUBSYSTEM=="tty", KERNEL=="ttyOHC[0-9]*", PROGRAM="/bin/sh -c 'echo $$((%n + 1))'", \
-  SYMLINK+="ohc/serial/%c"
+# MCU-routed serial ports: gpio-ohc-iomcu's /dev/ttyOHC<n>, numbered from 1
+# unless the board's rules already assigned a case number (e.g. EA-5 DB9s on
+# 1-2 and combo jacks on 3-4).
+SUBSYSTEM=="tty", ACTION!="remove", KERNEL=="ttyOHC[0-9]*", ENV{OHC_SERIAL}!="?*", \
+  PROGRAM="/bin/sh -c 'echo $$((%n + 1))'", SYMLINK+="ohc/serial/%c"
 
 # The gpiochip carrying the relays and contacts.
 SUBSYSTEM=="gpio", KERNEL=="gpiochip*", PROGRAM="/usr/bin/ohc-udev-name gpio %k", SYMLINK+="ohc/%c"
