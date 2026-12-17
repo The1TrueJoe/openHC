@@ -1,0 +1,2 @@
+# Fan: Linear Technology LTC1695 SMBus fan controller at i2c-0 0x74 (see ea5-v1.dts).
+CONFIG_SENSORS_LTC1695=y
