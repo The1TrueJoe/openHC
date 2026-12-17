@@ -1,37 +1,26 @@
 ASoC: sigmadsp: honor component->name_prefix when adding controls
 
-sigmadsp_alloc_control() calls snd_ctl_new1() and snd_ctl_add() directly
-(passing struct sigmadsp * as private data, so it does not go through
-snd_soc_add_component_controls()). As a result, a codec's DT
-sound-name-prefix is silently ignored.
+sigmadsp_alloc_control() calls snd_ctl_new1(&template, sigmadsp)
+directly, ignoring sigmadsp->component->name_prefix. On multi-DSP cards
+such as the Control4 EA-5 (two ADAU1451 aux codecs with
+sound-name-prefix = "Zone 1" and "Zone 2" sharing one firmware), the
+second DSP's controls collide with -EBUSY.
 
-On multi-DSP cards like the Control4 EA-5 (two ADAU1451 aux devices at
-i2c-3 0x38 and 0x39 with sound-name-prefix = "Zone 1" / "Zone 2" running
-the same firmware), the second DSP's controls collide with -EBUSY.
+Use snd_soc_cnew() (already declared in <sound/soc.h>), which prepends
+name_prefix when set, preserves struct sigmadsp * as private data, and
+keeps snd_ctl_new1()'s control-name truncation warning intact.
 
-Prepend component->name_prefix (when set) into a stack buffer sized to
-SNDRV_CTL_ELEM_ID_NAME_MAXLEN, matching snd_soc_cnew().
+Signed-off-by: Aviv Grafi <9549050+agrafi@users.noreply.github.com>
 
 --- a/sound/soc/codecs/sigmadsp.c
 +++ b/sound/soc/codecs/sigmadsp.c
-@@ -635,12 +635,19 @@
- static int sigmadsp_alloc_control(struct sigmadsp *sigmadsp,
- 	struct sigmadsp_control *ctrl, unsigned int samplerate_mask)
- {
-+	const char *prefix = sigmadsp->component->name_prefix;
-+	char name[SNDRV_CTL_ELEM_ID_NAME_MAXLEN];
- 	struct snd_kcontrol_new template;
- 	struct snd_kcontrol *kcontrol;
+@@ -649,7 +649,8 @@
+ 	if (!sigmadsp_samplerate_valid(ctrl->samplerates, samplerate_mask))
+ 		template.access |= SNDRV_CTL_ELEM_ACCESS_INACTIVE;
  
- 	memset(&template, 0, sizeof(template));
- 	template.iface = SNDRV_CTL_ELEM_IFACE_MIXER;
--	template.name = ctrl->name;
-+	if (prefix) {
-+		snprintf(name, sizeof(name), "%s %s", prefix, ctrl->name);
-+		template.name = name;
-+	} else {
-+		template.name = ctrl->name;
-+	}
- 	template.info = sigmadsp_ctrl_info;
- 	template.get = sigmadsp_ctrl_get;
- 	template.put = sigmadsp_ctrl_put;
+-	kcontrol = snd_ctl_new1(&template, sigmadsp);
++	kcontrol = snd_soc_cnew(&template, sigmadsp, NULL,
++				sigmadsp->component->name_prefix);
+ 	if (!kcontrol)
+ 		return -ENOMEM;
+ 
