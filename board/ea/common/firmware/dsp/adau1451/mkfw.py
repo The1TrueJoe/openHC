@@ -309,7 +309,7 @@ def check_version(profile, expect):
     if have != (cell, value):
         raise ValueError(f"the device tree checks cell 0x{cell:04x} = 0x{value:x}, but the program's "
                          f"version is cell 0x{have[0]:04x} = 0x{have[1]:x}: update "
-                         "control4,program-version in ea-audio-dsp.dtsi")
+                         "control4,program-version in the board audio .dtsi")
 
 
 def check(profile):
