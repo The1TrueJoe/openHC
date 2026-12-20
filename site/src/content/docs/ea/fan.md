@@ -1,6 +1,6 @@
 ---
 title: Fan and thermal
-description: How the kernel runs the EA fan from the device tree, the 100 kHz PWM, the EA-3 v2's switched fan, the 30% floor, the trip curve, manual control and the 95 °C poweroff.
+description: How the kernel runs the EA fan from the device tree, the 100 kHz PWM, the EA-3 v2's switched fan, the EA-5 v1's LTC1695, the 30% floor, the trip curve, manual control and the 95 °C poweroff.
 sidebar:
   order: 12
 ---
@@ -86,9 +86,20 @@ The EA-5 v1's fan is not on PWM channel 2 either (driving `pwm-2` at 100% does
 nothing, and there is no AD5246 at `0x2e`). Stock `c4faultd.log` selects the
 **LTC1695** path, and an LTC1695 sits at **`i2c-0` `0x74`** (confirmed by ear
 on an EA-5 v1, 2026-12-16: SMBus send byte `0x7f` (boost + 63/63) starts the
-fan and `0x00` stops it; status read returns `0x00`). openHC does not yet ship
-an LTC1695 driver, so `ea5-v1` inherits `ea.dtsi`'s no-op `pwm-fan` until one
-lands (#128).
+fan and `0x00` stops it; status read returns `0x00`).
+
+So `ea5-v1.dts` replaces the pwm-fan with an `lltc,ltc1695` node at `0x74`,
+again under the `fan` label so `ea.dtsi`'s curve and cooling maps apply. openHC's
+`ltc1695` driver (`board/ea/common/kernel/drivers/hwmon/ltc1695/`, built only
+where `CONFIG_SENSORS_LTC1695` is set) maps a cooling level of 0 to 255 onto the
+chip's 6-bit speed (0 to 63), sets its 250 ms full-voltage boost whenever the
+fan starts from a stop or a fault, starts at full speed until the thermal zone
+takes over, and stops the fan on shutdown. Its hwmon (`ltc1695`, with
+`fan1_fault` from the chip's overcurrent and overtemperature bits) and cooling
+device (`ltc1695-fan`) are found by sysmond like the others.
+
+The floor is `ea.dtsi`'s 30% for now; the fan's lowest start level is still to
+be measured (#128). The EA-5 v2 keeps the pwm-fan until one is tested.
 
 ## The curve
 
