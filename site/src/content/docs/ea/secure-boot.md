@@ -70,8 +70,12 @@ it fully.
 an unsigned kernel" came from the wrong register (above). Installing on the EA1
 (rev 5) gave the same `VERIFY_S3` failure from an unsigned container at `0x400`,
 so it boots openHC through `bootlinux` like the EA3. No board revision has been
-seen with the fuse clear; treat an untested board (EA3 v1, EA-5) as blown until
-a netboot says otherwise.
+seen with the fuse clear; treat an untested board (EA3 v1, EA-5 v2) as blown
+until tested. On an **EA-5 v1** (rev 4), stock `/proc/hostinfo` reports
+`Secure Boot: Enabled` / `Secure Firmware: Enabled` and DFX `01:0b.7` BAR0
+`+0x60` reads `0x018DB335` (bit 0 set); `ohc-flash` takes it over cleanly via
+the `bootlinux` autoscript (an unsigned `0x400` container was not separately
+tested).
 
 ## The door that was open anyway
 
