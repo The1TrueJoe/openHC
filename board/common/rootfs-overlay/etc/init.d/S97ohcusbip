@@ -30,6 +30,12 @@ reserved() {   # $1 = busid
             */"$1"/*) return 0 ;;
         esac
     done
+    for h in /sys/class/bluetooth/hci*; do
+        [ -e "$h/device" ] || continue
+        case "$(readlink -f "$h/device" 2>/dev/null)" in
+            */"$1"/*) return 0 ;;
+        esac
+    done
     return 1
 }
 

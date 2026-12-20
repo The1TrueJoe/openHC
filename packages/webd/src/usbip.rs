@@ -49,6 +49,12 @@ pub(crate) fn reserved(cfg: &Config) -> HashSet<String> {
             r.extend(busids_in(&p));
         }
     }
+    // Also exclude onboard/active Bluetooth controllers (e.g. EA-3/EA-5 AR3012).
+    for hci in std::fs::read_dir("/sys/class/bluetooth").into_iter().flatten().flatten() {
+        if let Ok(p) = std::fs::canonicalize(hci.path().join("device")) {
+            r.extend(busids_in(&p));
+        }
+    }
     r
 }
 
