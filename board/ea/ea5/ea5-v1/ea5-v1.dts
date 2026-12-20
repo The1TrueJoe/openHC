@@ -13,3 +13,22 @@
 	control4,board-type = <3>;
 	control4,board-revisions = <4>;
 };
+
+/*
+ * The EA-5 v1 fan is on an LTC1695 SMBus fan controller at i2c-0 0x74, not on
+ * PWM channel 2 (confirmed via stock c4faultd.log and live i2cset test). Same
+ * node label as ea.dtsi's pwm-fan, so its thermal cooling maps carry over.
+ * NOTE: the 30% floor (77 -> DAC 19/63) is copied from ea.dtsi and still needs
+ * minimum start/sustain measurement on hardware (#128).
+ */
+/delete-node/ &fan;
+
+&i2c0 {
+	fan: fan@74 {
+		compatible = "lltc,ltc1695";
+		reg = <0x74>;
+		label = "Fan";
+		cooling-levels = <0 77 102 128 153 179 204 230 255>;
+		#cooling-cells = <2>;
+	};
+};

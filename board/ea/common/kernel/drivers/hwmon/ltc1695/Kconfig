@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SENSORS_LTC1695
+	tristate "Linear Technology LTC1695 SMBus fan speed controller"
+	depends on I2C && HWMON
+	help
+	  Support for the Linear Technology LTC1695 6-bit SMBus linear fan
+	  speed controller (used on the Control4 EA-5 v1 at i2c-0 0x74),
+	  exposing pwm1, fan1_fault (OC/THE) and an optional OF thermal
+	  cooling device.

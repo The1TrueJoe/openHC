@@ -71,3 +71,8 @@ drivers/gpu/drm/Makefile|obj-$(CONFIG_DRM_CE5300) += ce5300/
 # symbol gates it (ea3-v2's linux.fragment).
 drivers/hwmon/Kconfig|source "drivers/hwmon/iio-fan/Kconfig"
 drivers/hwmon/Makefile|obj-$(CONFIG_SENSORS_IIO_FAN) += iio-fan/
+
+# --- fan: LTC1695 SMBus fan controller (i2c-0 @ 0x74 on EA-5 v1) ---
+# Dedicated Kconfig so only boards selecting CONFIG_SENSORS_LTC1695 pay the bytes.
+drivers/hwmon/Kconfig|source "drivers/hwmon/ltc1695/Kconfig"
+drivers/hwmon/Makefile|obj-$(CONFIG_SENSORS_LTC1695) += ltc1695/
