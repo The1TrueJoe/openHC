@@ -7,12 +7,17 @@
 //! The box's own radios are never offered: busids in board.env
 //! OHC_USBIP_RESERVED, plus every USB device a radio tty hangs off — the ttys
 //! the board's udev rule names /dev/ohc/radio/<kind> (the EA's CP2104 Zigbee
-//! bridge, wherever it enumerates). The init script applies the same rule.
+//! bridge, wherever it enumerates), plus the USB device behind hci0 when the
+//! 'bluetooth' feature's bridge drives it (the EA's AR3012). The init script
+//! applies the same rule.
 use crate::{api::err, Config};
 use axum::{extract::State, http::StatusCode, response::{IntoResponse, Response}, Json};
 use std::{collections::HashSet, path::{Path, PathBuf}, sync::Arc};
 
 const SVC: &str = "/etc/init.d/S97ohcusbip";
+/// The 'bluetooth' feature's init script: bluetooth-bridge drives hci0.
+const BT_SVC: &str = "/etc/init.d/S92ohcbluetooth";
+const BT_CLASS: &str = "/sys/class/bluetooth";
 const USB: &str = "/sys/bus/usb/devices";
 pub(crate) const STUB: &str = "usbip-host";
 
@@ -49,9 +54,11 @@ pub(crate) fn reserved(cfg: &Config) -> HashSet<String> {
             r.extend(busids_in(&p));
         }
     }
-    // Also exclude onboard/active Bluetooth controllers (e.g. EA-3/EA-5 AR3012).
-    for hci in std::fs::read_dir("/sys/class/bluetooth").into_iter().flatten().flatten() {
-        if let Ok(p) = std::fs::canonicalize(hci.path().join("device")) {
+    // And the Bluetooth controller bluetooth-bridge drives, where the feature is
+    // installed: hci0 (the EA's AR3012, or a dongle standing in for a missing
+    // one). A second controller is nobody's here, so it can still be exported.
+    if Path::new(BT_SVC).exists() {
+        if let Ok(p) = std::fs::canonicalize(format!("{BT_CLASS}/hci0/device")) {
             r.extend(busids_in(&p));
         }
     }
