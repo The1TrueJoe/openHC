@@ -11,7 +11,8 @@
 #
 # The box's own radios are never bound, even if the file names them: busids in
 # board.env OHC_USBIP_RESERVED, and whatever USB device carries a radio tty the
-# board's udev rule named (/dev/ohc/radio/* — the EA's CP2104 Zigbee bridge).
+# board's udev rule named (/dev/ohc/radio/* — the EA's CP2104 Zigbee bridge),
+# and the USB device behind hci0 when bluetooth-bridge drives it (the EA's AR3012).
 #
 # Devices are bound at boot and on reload only; a selected stick
 # plugged in later waits for the next reload (add a udev rule if that matters).
@@ -30,12 +31,12 @@ reserved() {   # $1 = busid
             */"$1"/*) return 0 ;;
         esac
     done
-    for h in /sys/class/bluetooth/hci*; do
-        [ -e "$h/device" ] || continue
-        case "$(readlink -f "$h/device" 2>/dev/null)" in
+    # hci0 is bluetooth-bridge's controller where that feature is installed.
+    if [ -e /etc/init.d/S92ohcbluetooth ]; then
+        case "$(readlink -f /sys/class/bluetooth/hci0/device 2>/dev/null)" in
             */"$1"/*) return 0 ;;
         esac
-    done
+    fi
     return 1
 }
 
