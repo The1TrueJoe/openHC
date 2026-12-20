@@ -1,0 +1,6 @@
+# EA-5 rear eSATA port (Intel CE5300 SATA 00:0e.0, patches 0032-0033).
+# Modules only so the bootstrap bzImage stays well inside CEFDK's copy window.
+CONFIG_ATA=m
+CONFIG_SATA_AHCI=m
+# CONFIG_ATA_SFF is not set
+# CONFIG_SATA_PMP is not set
