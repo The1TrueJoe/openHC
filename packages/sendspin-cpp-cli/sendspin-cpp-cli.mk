@@ -53,8 +53,13 @@ define SENDSPIN_CPP_CLI_EXTRACT_DEPS
 endef
 SENDSPIN_CPP_CLI_POST_EXTRACT_HOOKS += SENDSPIN_CPP_CLI_EXTRACT_DEPS
 
+# Buildroot's cmake-package passes -DBUILD_SHARED_LIBS=ON, which makes
+# IXWebSocket build libixwebsocket.so.12.0.1 while INSTALL_TARGET_CMDS copies
+# only sendspin-cli. Force static subproject libraries so ixwebsocket links in
+# like sendspin-cpp, micro-flac, micro-opus, micro-ogg-demuxer and noise-c.
 SENDSPIN_CPP_CLI_DEPS_DIR = $(SENDSPIN_CPP_CLI_DIR)/deps
 SENDSPIN_CPP_CLI_CONF_OPTS = \
+	-DBUILD_SHARED_LIBS:BOOL=OFF \
 	-DFETCHCONTENT_FULLYDISCONNECTED=ON \
 	-DFETCHCONTENT_SOURCE_DIR_SENDSPIN=$(SENDSPIN_CPP_CLI_DEPS_DIR)/sendspin-cpp \
 	-DFETCHCONTENT_SOURCE_DIR_ARDUINOJSON=$(SENDSPIN_CPP_CLI_DEPS_DIR)/ArduinoJson \
