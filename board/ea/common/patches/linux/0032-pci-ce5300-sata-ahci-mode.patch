@@ -4,11 +4,12 @@ On the Control4 EA-5 v1 booted via CEFDK bootlinux, PCI 00:0e.0 comes up
 as 8086:0c80 (IDE, class 0x01018a, MAP 0x90 = 0x00, PCS 0x92 = 0x8003,
 BAR5 = io 0xe000) instead of 8086:0c82 (AHCI, class 0x010601). Disable
 IO/MEM decode across MAP[7:6] = 01b, clear stale I/O BAR5, verify
-readback before updating pdev, and register RESUME_EARLY on 0x0c82.
+readback before updating pdev, restore 0x90 if ignored, and register
+RESUME_EARLY on 0x0c82.
 
 --- a/drivers/pci/quirks.c
 +++ b/drivers/pci/quirks.c
-@@ -1889,6 +1889,46 @@
+@@ -1889,6 +1889,48 @@
  DECLARE_PCI_FIXUP_RESUME_EARLY(PCI_VENDOR_ID_JMICRON, PCI_DEVICE_ID_JMICRON_JMB366, quirk_jmicron_ata);
  DECLARE_PCI_FIXUP_RESUME_EARLY(PCI_VENDOR_ID_JMICRON, PCI_DEVICE_ID_JMICRON_JMB368, quirk_jmicron_ata);
  DECLARE_PCI_FIXUP_RESUME_EARLY(PCI_VENDOR_ID_JMICRON, PCI_DEVICE_ID_JMICRON_JMB369, quirk_jmicron_ata);
@@ -23,12 +24,12 @@ readback before updating pdev, and register RESUME_EARLY on 0x0c82.
 + */
 +static void quirk_intel_ce5300_sata_ahci(struct pci_dev *pdev)
 +{
++	u8 map, map_after;
 +	u16 cmd, did;
 +	u32 class;
-+	u8 map;
 +
 +	pci_read_config_byte(pdev, 0x90, &map);
-+	if ((map & 0xc0) == 0x40)
++	if (pdev->device == 0x0c82 && (map & 0xc0) == 0x40)
 +		return;
 +
 +	pci_read_config_word(pdev, PCI_COMMAND, &cmd);
@@ -44,9 +45,11 @@ readback before updating pdev, and register RESUME_EARLY on 0x0c82.
 +		pci_info(pdev, "CE5300 SATA switched to AHCI (id=%04x class=%06x)\n",
 +			 pdev->device, pdev->class);
 +	} else {
++		pci_write_config_byte(pdev, 0x90, map);
++		pci_read_config_byte(pdev, 0x90, &map_after);
 +		pci_write_config_word(pdev, PCI_COMMAND, cmd);
-+		pci_warn(pdev, "CE5300 SATA AHCI switch ignored (map=%02x id=%04x class=%06x)\n",
-+			 map, did, class >> 8);
++		pci_warn(pdev, "CE5300 SATA AHCI switch ignored (map=%02x->%02x id=%04x class=%06x)\n",
++			 map, map_after, did, class >> 8);
 +	}
 +}
 +DECLARE_PCI_FIXUP_EARLY(PCI_VENDOR_ID_INTEL, 0x0c80, quirk_intel_ce5300_sata_ahci);
