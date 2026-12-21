@@ -23,3 +23,8 @@ SUBSYSTEM=="tty", ACTION!="remove", KERNEL=="ttyOHC[0-9]*", ATTR{label}=="*Seria
 # The IO microcontroller: UART1, BAR1 of the CE5300 UART function (01:0b.0),
 # which 8250_pci registers second: ttyS1. S11ohc-iomcu attaches the driver here.
 SUBSYSTEM=="tty", KERNEL=="ttyS1", KERNELS=="0000:01:0b.0", SYMLINK+="ohc/io-mcu"
+
+# EA-5 audio FPGA (openhcea5): the matrix, AK5388 ADCs, AK4490 DACs and S/PDIF
+# are all 24-bit (MSB-aligned in S32_LE); run dmix, dsnoop and ohceq at S32_LE
+# instead of truncating to 16-bit S16_LE.
+SUBSYSTEM=="sound", ACTION!="remove", KERNEL=="pcmC*D*[pc]", ATTRS{id}=="openhcea5", ENV{OHC_AUDIO_FORMAT}="S32_LE"
