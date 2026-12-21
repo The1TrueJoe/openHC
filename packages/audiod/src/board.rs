@@ -9,12 +9,15 @@
 //!   OHC_AUDIO_LABEL   the label; where any of a card's playback (or capture)
 //!                     PCMs has one, its others in that direction are not used
 //!   OHC_AUDIO_SWAP=1  left and right are exchanged between PCM and jack
+//!   OHC_AUDIO_FORMAT  preferred sample format (`S16_LE` or `S32_LE`) when the
+//!                     hardware accepts both (EA-5's 24-bit FPGA audio card)
 //!
 //! A port's DSP profile comes from its codec's `firmware-name` in the device
 //! tree: `openhc/adau1451-ea3-openhc.bin` -> [`DSP_DIR`]`/adau1451-ea3-openhc.json`.
 //! The id (`analog1`, `hdmi`) is the label in lower case without spaces or
 //! anything in parentheses; saved endpoints refer to it. A port's sample
-//! format is S16_LE where its hardware takes it, else S32_LE (the EA's I2S,
+//! format is S16_LE where its hardware takes it (unless `OHC_AUDIO_FORMAT`
+//! asks for S32_LE and the hardware supports it), else S32_LE (the EA's I2S,
 //! S/PDIF and HDMI), as `aplay --dump-hw-params` reports it.
 //!
 //! board.env adds software defaults only: OHC_AUDIO_RATE (the dmix rate) and
@@ -77,6 +80,7 @@ pub struct Pcm {
     /// From the board's udev rule.
     pub label: Option<String>,
     pub swap: bool,
+    pub format: Option<String>,
     pub dsp: Option<String>,
 }
 
@@ -144,6 +148,7 @@ pub fn ports(pcms: &[Pcm], capture: bool, pcm_prefix: &str) -> Vec<Port> {
             device: format!("hw:CARD={},DEV={}", p.card_id, p.device),
             swap: p.swap,
             dsp: p.dsp.clone(),
+            format: p.format.clone(),
             ..Port::default()
         })
         .filter(|p| !p.label.is_empty())
@@ -178,6 +183,14 @@ fn apply_udev(p: &mut Pcm, props: &str) {
     let get = |k: &str| props.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).map(str::to_string);
     p.label = get("OHC_AUDIO_LABEL").filter(|s| !s.is_empty());
     p.swap = get("OHC_AUDIO_SWAP").as_deref() == Some("1");
+    p.format = match get("OHC_AUDIO_FORMAT").filter(|s| !s.is_empty()) {
+        Some(f) if matches!(f.as_str(), "S16_LE" | "S32_LE") => Some(f),
+        Some(bad) => {
+            eprintln!("audiod: ignoring unsupported OHC_AUDIO_FORMAT={bad:?}");
+            None
+        }
+        None => None,
+    };
 }
 
 /// A device-tree node's string property.
@@ -241,30 +254,36 @@ fn apply_dsp(pcms: &mut [Pcm]) {
 }
 
 /// The format to run a device at from its `aplay --dump-hw-params` output:
-/// S16_LE if it takes it, else S32_LE.
-pub fn format_of(dump: &str) -> Option<String> {
+/// `pref` (`OHC_AUDIO_FORMAT`) if supported, else S16_LE if it takes it, else S32_LE.
+pub fn format_of(dump: &str, pref: Option<&str>) -> Option<String> {
     let line = dump.lines().find_map(|l| l.trim().strip_prefix("FORMAT:"))?;
     let has = |f: &str| line.split_whitespace().any(|t| t == f);
+    if let Some(p) = pref.filter(|p| matches!(*p, "S16_LE" | "S32_LE") && has(p)) {
+        return Some(p.to_string());
+    }
     ["S16_LE", "S32_LE"].into_iter().find(|f| has(f)).map(str::to_string)
 }
 
 /// Ask the hardware; it is busy only for a moment while audiod restarts.
 /// Capture probes with `aplay -C`, bounded by `-d 1`.
-fn probe_format(device: &str, capture: bool) -> Option<String> {
+fn probe_format(device: &str, capture: bool, pref: Option<&str>) -> Option<String> {
     let mode: &[&str] = if capture { &["-C", "-d", "1"] } else { &[] };
     for _ in 0..5 {
-        let out = std::process::Command::new("aplay")
+        let Ok(out) = std::process::Command::new("aplay")
             .args(mode)
             .args(["--dump-hw-params", "-D", device, "-t", "raw", "/dev/null"])
             .output()
-            .ok()?;
-        if let Some(f) = format_of(&String::from_utf8_lossy(&out.stderr)) {
-            return Some(f);
+        else {
+            break;
+        };
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        if stderr.lines().any(|l| l.trim().starts_with("FORMAT:")) {
+            return format_of(&stderr, pref);
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
-    eprintln!("audiod: cannot read {device}'s formats; assuming S16_LE");
-    None
+    eprintln!("audiod: cannot read {device}'s formats; assuming {}", pref.unwrap_or("S16_LE"));
+    pref.map(str::to_string)
 }
 
 /// `Control4 EA-3 v1` -> `EA-3`: the model without its vendor and variant.
@@ -301,11 +320,11 @@ impl Board {
         apply_dsp(&mut pcms);
         let mut outputs = ports(&pcms, false, "ohc_");
         for o in &mut outputs {
-            o.format = probe_format(&o.device, false);
+            o.format = probe_format(&o.device, false, o.format.as_deref());
         }
         let mut inputs = ports(&pcms, true, "ohc_in_");
         for i in &mut inputs {
-            i.format = probe_format(&i.device, true);
+            i.format = probe_format(&i.device, true, i.format.as_deref());
         }
         let model = std::fs::read("/proc/device-tree/model").map(|m| String::from_utf8_lossy(&m).trim_end_matches('\0').to_string()).unwrap_or_default();
         Board {
@@ -471,10 +490,27 @@ mod tests {
     #[test]
     fn the_format_is_s16_where_the_hardware_takes_it() {
         let dump = |f: &str| format!("HW Params of device \"hw:CARD=HDMI,DEV=0\":\n--------------------\nACCESS:  MMAP_INTERLEAVED RW_INTERLEAVED\nFORMAT:  {f}\nSUBFORMAT:  STD\n");
-        assert_eq!(format_of(&dump("S16_LE S32_LE")).as_deref(), Some("S16_LE"));
-        assert_eq!(format_of(&dump("S32_LE")).as_deref(), Some("S32_LE"));
-        assert_eq!(format_of(&dump("S24_3LE")), None);
-        assert_eq!(format_of("aplay: main:834: audio open error: Device or resource busy"), None);
+        assert_eq!(format_of(&dump("S16_LE S32_LE"), None).as_deref(), Some("S16_LE"));
+        assert_eq!(format_of(&dump("S32_LE"), None).as_deref(), Some("S32_LE"));
+        assert_eq!(format_of(&dump("S24_3LE"), None), None);
+        assert_eq!(format_of("aplay: main:834: audio open error: Device or resource busy", None), None);
+    }
+
+    #[test]
+    fn udev_format_prefers_s32_when_the_hardware_supports_it() {
+        let dump = |f: &str| format!("HW Params of device \"hw:CARD=openhcea5,DEV=0\":\n--------------------\nFORMAT:  {f}\n");
+        assert_eq!(format_of(&dump("S16_LE S24_3LE S32_LE"), Some("S32_LE")).as_deref(), Some("S32_LE"));
+        assert_eq!(format_of(&dump("S16_LE"), Some("S32_LE")).as_deref(), Some("S16_LE"));
+        assert_eq!(format_of(&dump("S24_3LE"), Some("S32_LE")), None);
+        assert_eq!(format_of(&dump("S16_LE S32_LE"), Some("FLOAT_LE")).as_deref(), Some("S16_LE"));
+
+        let mut p = Pcm { card: 1, card_id: "openhcea5".into(), device: 0, capture: false, name: "Audio 1 snd-soc-dummy-dai-0".into(), ..Pcm::default() };
+        apply_udev(&mut p, "OHC_AUDIO_FORMAT=S32_LE");
+        assert_eq!(ports(&[p], false, "ohc_")[0].format.as_deref(), Some("S32_LE"));
+
+        let mut bad = Pcm { card: 1, card_id: "openhcea5".into(), device: 0, capture: false, name: "Audio 1 snd-soc-dummy-dai-0".into(), ..Pcm::default() };
+        apply_udev(&mut bad, "OHC_AUDIO_FORMAT=S24_3LE");
+        assert_eq!(bad.format, None);
     }
 
     #[test]

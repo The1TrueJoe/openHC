@@ -51,6 +51,7 @@ scripts the same answers.
 | `OHC_RADIO=<kind>` | a tty | `/dev/<kind>` and `/dev/ohc/radio/<kind>` |
 | `OHC_AUDIO_LABEL=<text>` | a PCM node (`pcmC*D*p`, `c`) | its label; where any of a card's playback (or capture) PCMs has one, its others in that direction are not used |
 | `OHC_AUDIO_SWAP=1` | a PCM node | left and right are exchanged between PCM and jack |
+| `OHC_AUDIO_FORMAT=S32_LE` | a PCM node | preferred sample format (`S16_LE` or `S32_LE`) when the hardware accepts both |
 
 MCU-routed ports (`ttyOHC<n>`) are `/dev/ohc/serial/<n+1>` with no rule. Match a
 UART by something that does not move: its platform device on a DT board
@@ -59,7 +60,7 @@ UART by something that does not move: its platform device on a DT board
 
 | Board | Rule file says |
 |---|---|
-| EA family (`board/ea/common`) | the CP2104 (`10c4:ea60`) is `zigbee`, unless it is on the rear USB port (`01:0d.1`) |
+| EA family (`board/ea/common`) | the CP2104 (`10c4:ea60`) is `zigbee`, unless it is on the rear USB port (`01:0d.1`); on EA-5, internal CP2108 (`10c4:ea71` on `01:0d.2`) `if00` is `zigbee` and `if01`/`if02` are DB9 serials 1/2, combo jacks are serials 3/4, and `openhcea5` PCMs ask for `S32_LE` |
 | HC-800 | ttyS1 and ttyS2 are `RS-232 port 1`/`2` with modem lines; ttyS4 is `zigbee` (and `ttySZigbee`); the ALC888 PCMs are `Analog 1`, `Analog 2` (swapped), `Coax (S/PDIF)`, `HDMI`, `Line in` |
 | CA-1 | UART3 is serial port 1 (`RS-232/485`); UART4 is `zwave`, UART5 `zigbee` |
 | IO Extender | the FPGA's four 16550s are `RS-232 port 1`–`4` with modem lines |
