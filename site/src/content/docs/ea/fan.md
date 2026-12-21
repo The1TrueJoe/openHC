@@ -98,8 +98,10 @@ takes over, and stops the fan on shutdown. Its hwmon (`ltc1695`, with
 `fan1_fault` from the chip's overcurrent and overtemperature bits) and cooling
 device (`ltc1695-fan`) are found by sysmond like the others.
 
-The floor is `ea.dtsi`'s 30% for now; the fan's lowest start level is still to
-be measured (#128). The EA-5 v2 keeps the pwm-fan until one is tested.
+The floor is `ea.dtsi`'s 30% (`pwm1 = 77`, DAC 19/63, with the 250 ms boost when
+starting from stop), verified live on `852b079-dev` along with `sysmond` manual
+UI control and `fan1_fault = 0` (sub-30% levels have not been swept). The EA-5
+v2 keeps the pwm-fan until one is tested.
 
 ## The curve
 

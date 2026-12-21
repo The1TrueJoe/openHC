@@ -17,8 +17,10 @@ matrix loopback), both ADAU1451 I²C codecs, IO-MCU kernel driver, Wi-Fi,
 Bluetooth LE, LM75 sensor, SGX545/DRM probe and writable `/dev/mtd0` verified
 on hardware (see [Measured on an EA-5 v1](#measured-on-an-ea-5-v1)). CP2108
 Zigbee and DB9 serials (#240) and `iod` finding the line-discipline IO-MCU (#239)
-were checked on the same board before they merged. The fan is an LTC1695,
-driven by openHC's `ltc1695` driver (#243).
+were checked on the same board before they merged, and re-verified on
+`852b079-dev` together with physical analog output mapping (`Audio 1` on rear
+`AUDIO OUT 1`, `Audio 3` on rear `AUDIO OUT 2`) and the `ltc1695` fan driver
+(#243).
 **EA-5 v2** has not been tested on hardware yet. The remaining items are tracked
 on [issue #128](https://github.com/The1TrueJoe/openHC/issues/128).
 
@@ -127,9 +129,10 @@ No EA-5 DSP program exists in openHC yet, so the DSPs are left as they come up.
   device tree (`control4,link-names`), `Audio 1` to `Audio 4` until each jack is
   checked; rename them in `ea-audio-fpga.dtsi` as they are. The DSPs are on the card as aux
   devices, controls prefixed `Zone 1` / `Zone 2`.
-- **Routing, DSPs bypassed**: PCM 0 analog 1, PCM 1 coax 1, PCM 2 analog 2,
-  PCM 3 coax 2, in and out. The DSP inputs get stock's routing, so a program can
-  be switched in later.
+- **Routing, DSPs bypassed**: PCM 0 (`Audio 1`) analog 1 (verified on rear
+  `AUDIO OUT 1`), PCM 1 (`Audio 2`) coax 1, PCM 2 (`Audio 3`) analog 2 (verified
+  on rear `AUDIO OUT 2`), PCM 3 (`Audio 4`) coax 2, in and out. The DSP inputs
+  get stock's routing, so a program can be switched in later.
 - **`Matrix N Volume`**: one control per matrix output, 32 values (one per
   input), so any route can be changed with `amixer`.
 - **DAC mute** follows playback: unmuted while any playback runs.
@@ -143,16 +146,17 @@ No EA-5 DSP program exists in openHC yet, so the DSPs are left as they come up.
 - **USB serial**: the CP2108's `if00` is the Zigbee NCP, `if01`/`if02` the DB9s
   (`/dev/ohc/serial/1` and `2`, with modem lines); the combo jacks are 3 and 4.
 
-Not done: measuring the fan's lowest start level, a physical DB9 loopback, an
-EA-5 DSP program, sample rates other than 48 kHz, physical audio jack, HDMI
-monitor and switch port-to-jack verification, eSATA (see below), and end-to-end
-return-to-stock verification.
+Not done: sweeping sub-30% fan levels, a physical DB9 loopback, an EA-5 DSP
+program, sample rates other than 48 kHz, analog input and coax S/PDIF jack,
+HDMI monitor and switch port-to-jack verification, eSATA SoC AHCI enable (see
+below), and end-to-end return-to-stock verification.
 
 ## Measured on an EA-5 v1
 
 Live measurements from one **EA-5 v1** (`GARMADON MAIN BOARD, 100-00257 rev C`,
 stock OS `3.3.2.651066-res` / kernel `3.12.74`, then installed over SSH with
-`ohc-flash` to openHC `2ea0f6e-dev`, Linux 7.3.3 `x86_64`, `ohc_kexec=1`):
+`ohc-flash` to openHC `2ea0f6e-dev` and `852b079-dev`, Linux 7.3.3 `x86_64`,
+`ohc_kexec=1`):
 
 | Area | Verified fact |
 |---|---|
@@ -160,12 +164,12 @@ stock OS `3.3.2.651066-res` / kernel `3.12.74`, then installed over SSH with
 | Secure boot | Stock `/proc/hostinfo` prints `Secure Boot: Enabled`, `Secure Firmware: Enabled`; DFX `01:0b.7` BAR0 `+0x60 = 0x018DB335` (bit 0 set). `install_ramboot` appends MFH item `[11]` cleanly (stock `count=11`, `0x91200` free, `0xa0f1c=0x01` → `0x00`) |
 | RAM & flash | 2048 MB DDR3; stock e820 reserves `0x0c800000–0x7fffffff` (identical to EA-3 v2); openHC `MemTotal: 1783388 kB` (`free -m`: 1741 MB total, 1649 MB available). eMMC `SEM08G` (`p1` 5.9 GB after growfs, `p2` 1 GB `recfs` untouched). SPI-NOR `S25FL128S` (16 MiB, 64 KiB erase) exposed as `/dev/mtd0` |
 | Audio FPGA | Stock `fpga_flash` reports **45T FPGA (`0x4028`)**, rev 7 (XCF16P PROM path for rev ≤ 4). `ea5-fpga` binds `02:00.0` `10ee:0007`: rev 7, 4080-byte blocks (`0x3fc` dwords), PCI-MSI IRQ 48 firing cleanly. `control`: `0x0d68b80c` playing vs `0x0d6ab80c` idle (`BIT(17)` DAC soft mute); `status = 0x000f0000` with no S/PDIF cable |
-| FPGA formats & matrix | Internal matrix loopback (`out0/1 ← in0/1`, 1 kHz/2 kHz at 48 kHz): `S16_LE`, `S24_3LE` (packed), and `S32_LE` (**24-bit left-justified**; right-justified input measures `-48.16 dB`, capture LSB always `0x00`) all loop back at `-0.00 dB`, `0.000%` THD+N on 24/32-bit. Gain scale confirmed: `0x30f` (783) = `0.00 dB`, `723` = `-6.00 dB`, `583` = `-20.00 dB`, `0` = mute (`-∞ dB`). Idle capture: `DEV=0` and `DEV=2` carry 24-bit analog ADC noise floor; `DEV=1` and `DEV=3` read zero (unlocked S/PDIF) |
+| FPGA formats & matrix | Internal matrix loopback (`out0/1 ← in0/1`, 1 kHz/2 kHz at 48 kHz): `S16_LE`, `S24_3LE` (packed), and `S32_LE` (**24-bit left-justified**; right-justified input measures `-48.16 dB`, capture LSB always `0x00`) all loop back at `-0.00 dB`, `0.000%` THD+N on 24/32-bit. Gain scale confirmed: `0x30f` (783) = `0.00 dB`, `723` = `-6.00 dB`, `583` = `-20.00 dB`, `0` = mute (`-∞ dB`). Idle capture: `DEV=0` and `DEV=2` carry 24-bit analog ADC noise floor; `DEV=1` and `DEV=3` read zero (unlocked S/PDIF). Physical analog playback verified (including direct `S32_LE` 48 kHz): `Audio 1` (`DEV=0`, DAC 1) = rear `AUDIO OUT 1`, `Audio 3` (`DEV=2`, DAC 2) = rear `AUDIO OUT 2`, idle reboot transient inaudible on a line-in amplifier |
 | DSPs & I²C | `i2c-3`: `0x38` and `0x39` both bind `adau1451_c4` with no errors (DSPs bypassed until an EA-5 DSP program exists). `i2c-0`: `0x48` `lm75` (bound), `0x68` `ds1339` RTC (unprobed; `rtc_cmos` provides `rtc0`), `0x74` **LTC1695 SMBus fan controller** (confirmed by stock `c4faultd.log` and live test) |
 | USB-serial (CP2108) | `10c4:ea71` on internal EHCI `0000:01:0d.2` (rear USB is `0000:01:0d.1`, `gpio_oc=97`, `gpio_pwr=44`): `if00` = EM357 Zigbee (with #240 udev rule: updated `4.7.2.0 → 6.7.8.0` EZSP v8 at 57600 baud, `zigbee-bridge` formed a network), `if01` = DB9 `RS-232 port 1`, `if02` = DB9 `RS-232 port 2` (loopback untested), `if03` = unused |
 | IO-MCU | Clean-room `openhc-1.0.0+30ff0493` flashed over `ttyS1` (8250_pci, 460800 baud), `27 of 27` pin entries applied, `online=1`; all 4 relays click; 4 open contacts read raw GPIO `0`; 9 IR emitters + receiver exposed; `ttyOHC0` `mode` toggles `ir ↔ serial` |
-| Radios, GPU, thermal | `ath9k` (`wlan0`) scans 2.4 GHz and 5 GHz; AR3012 (`0cf3:3004`, `01:0d.0`) loads `ath3k` firmware and `bluetooth-bridge` publishes live BLE scans; `powervr_sgx` (`SGX545 1.0.14`, `ukernel-v0.2.4`) + `ce5300-drm` + `ce5300-hdmi-audio` probe (monitor untested); `lm75` + 6 front LEDs + `id-button` present; **fan is NOT on `pwm-2`** (100% PWM for 20 s had no effect): it is driven by the **LTC1695** at `i2c-0 0x74` (manual I²C `0x7f` spins it up, `0x00` stops it; driven by openHC's `ltc1695` driver since #243); `e1000` fixed/rgmii 1 Gbps up (`b53_spi` `ohc.switch=1` untested) |
-| eSATA (`00:0e.0`) | Enumerates as **IDE mode `8086:0c80`** (`class 0x01018a`, PCI `MAP` reg `0x90 = 0x00`, `PCS` `0x92 = 0x8003`) under mainline Linux vs stock's **AHCI `8086:0c82`** (`class 0x010601`, `PORTS_IMPL=0x3`). Enabling eSATA needs a PCI early fixup (`0x90 |= 0x40`), `ahci.c` `saved_port_map = 0x3` (mainline `libahci` only fabricates `PI` for `vers < 0x10300`), and modular `CONFIG_ATA`/`CONFIG_SATA_AHCI` |
+| Radios, GPU, thermal | `ath9k` (`wlan0`) scans 2.4 GHz and 5 GHz; AR3012 (`0cf3:3004`, `01:0d.0`) loads `ath3k` firmware and `bluetooth-bridge` publishes live BLE scans; `powervr_sgx` (`SGX545 1.0.14`, `ukernel-v0.2.4`) + `ce5300-drm` + `ce5300-hdmi-audio` probe (monitor untested); `lm75` + 6 front LEDs + `id-button` present; **fan is NOT on `pwm-2`** (100% PWM for 20 s had no effect): it is driven by the **LTC1695** at `i2c-0 0x74` (live-verified on `852b079-dev`: `ltc1695` binds `hwmon1` and `ltc1695-fan`, `sysmond` manual UI control spins the fan by ear, `pwm1 = 77` and `255` report `fan1_fault = 0`); `e1000` fixed/rgmii 1 Gbps up (`b53_spi` `ohc.switch=1` untested) |
+| eSATA (`00:0e.0`) | Enumerates as **IDE mode `8086:0c80`** (`class 0x01018a`, PCI `MAP` reg `0x90 = 0x00`, `PCS` `0x92 = 0x8003`, BAR5 `io 0xe000`) under CEFDK `autoscript` `bootlinux` vs stock's **AHCI `8086:0c82`** (`class 0x010601`, `PORTS_IMPL=0x3`). On live `852b079-dev` (#244), writing PCI `0x90 = 0x40` alone leaves `0x0c80` / `0x01018a` unchanged: CEFDK's normal boot path configures SATA earlier in SoC init, so switching `00:0e.0` to AHCI from `bootlinux` still needs that SoC register sequence identified |
 
 ## Bring-up
 
