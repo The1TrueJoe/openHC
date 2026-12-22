@@ -19,6 +19,7 @@ review are not listed until they are merged or applied.
 | Linux (IIO) | iio: potentiometer: mcp4018: Add Analog Devices AD5246 (6 patches) | 2026-11-26 | [`8bbc156a5b45`](https://git.kernel.org/pub/scm/linux/kernel/git/jic23/iio.git/commit/?id=8bbc156a5b456d7869d43120642c463c5fcd1e78) and five before it in iio.git testing | The EA-3 v2 sets its fan speed through an AD5246 rheostat. |
 | Linux (ASoC) | ASoC: ti: omap-mcbsp: TDM slots for generic cards (2 patches) | 2026-12-08 | [`313b4535416a`](https://git.kernel.org/pub/scm/linux/kernel/git/broonie/sound.git/commit/?id=313b4535416a45fcb1ec9e45d6addfe251cfe873) and [`81cc0254cecd`](https://git.kernel.org/pub/scm/linux/kernel/git/broonie/sound.git/commit/?id=81cc0254cecd76353037d4ec7ec394110119bfe1) in sound.git for-7.5 | The HC-250's audio card sets the McBSP bit clock for its TDM frame without a machine driver. |
 | Linux (USB) | usb: ehci-pci: Intel CE5300 TDI EHCI support (2 patches) | 2026-12-03 | [`6fa258721873`](https://git.kernel.org/pub/scm/linux/kernel/git/gregkh/usb.git/commit/?id=6fa258721873ad476e3eaf2e829ce57519a28f80) and one before it in usb.git usb-next | Without it the EA's EHCI controller never enters host mode, so nothing plugged into its USB ports is seen. |
+| Linux (DSA) | net: dsa: b53: mirror CPU-bound frames to port 5 when port 8 is unused | 2026-12-20 | [`88c9578b625e`](https://git.kernel.org/pub/scm/linux/kernel/git/netdev/net-next.git/commit/?id=88c9578b625e9f79217bab3aef1ca6697d5d08f8) in net-next | The EA-3's switch reaches the CPU through port 5, so without it STP and other link-local frames never reach Linux. |
 | Buildroot | package/nqptp: bump to version 1.2.9 | 2026-10-26 | [`04b8e19efd`](https://gitlab.com/buildroot.org/buildroot/-/commit/04b8e19efd4b7085583cdc3fe099890a04abbc9e) | shairport-sync 5.6 needs nqptp's newer clock interface; without it AirPlay 2 does not play. |
 | shairport-sync | Give each later instance its own D-Bus and MPRIS name, made from its name | 2026-11-01 | [#2324](https://github.com/mikebrady/shairport-sync/pull/2324) | Each AirPlay endpoint on one controller gets its own D-Bus name. |
 | shairport-sync | Add dbus_nametag to name each instance's D-Bus and MPRIS interfaces | 2026-11-03 | [#2330](https://github.com/mikebrady/shairport-sync/pull/2330) | Same, with a name the config chooses. |
@@ -45,6 +46,9 @@ the build, openHC keeps its own copy:
 - **EHCI CE5300 support**:
   `board/ea/common/patches/linux/0014-ehci-ce5300-1` and `-2`, until the
   kernel openHC builds contains them (expected in 7.5).
+- **b53 CPU mirror to port 5**:
+  `board/ea/common/patches/linux/0019-net-dsa-b53-cpu-mirror-port5.patch`,
+  until the kernel openHC builds contains it (expected in 7.5).
 
 openHC also carries other people's upstream fixes until its base has them:
 
