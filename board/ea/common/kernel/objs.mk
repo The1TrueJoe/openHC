@@ -54,12 +54,6 @@ sound/soc/Makefile|obj-$(CONFIG_SND_SOC) += control4/
 # build's module loads into the real kernel.
 sound/x86/Makefile|obj-m += ce5300-hdmi-audio.o
 
-# --- GPU: PowerVR SGX545 (the powervr_sgx submodule's drm/powervr_sgx) ---
-# Copied to drivers/gpu/drm/powervr_sgx by OHC_KERNEL_DRIVER_REPOS (external.mk);
-# its own Kconfig symbol gates it (features/sgx/linux.fragment).
-drivers/gpu/drm/Kconfig|source "drivers/gpu/drm/powervr_sgx/Kconfig"
-drivers/gpu/drm/Makefile|obj-$(CONFIG_DRM_POWERVR_SGX) += powervr_sgx/
-
 # --- display: CE5300 VDC + HDMI KMS driver (drivers/gpu/drm/ce5300) ---
 # Its own Kconfig (selects the GEM DMA and KMS helpers). Built into the real
 # kernel with DRM (real-kernel.fragment); inert unless takeover is set.

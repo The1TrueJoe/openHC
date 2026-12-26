@@ -84,21 +84,10 @@ source "$BR2_EXTERNAL_OPENHC_PATH/../packages/zwave-js-config/Config.in"
 source "$BR2_EXTERNAL_OPENHC_PATH/hc800/packages/ths8200/Config.in"
 source "$BR2_EXTERNAL_OPENHC_PATH/hc800/packages/hc800-acpi/Config.in"
 source "$BR2_EXTERNAL_OPENHC_PATH/hc250/packages/brcmfmac-bcm4319/Config.in"
-# powervr_sgx (the submodule at board/ea/common/powervr_sgx) is not a package:
-# its kernel driver is mirrored in-tree (external.mk) and its Mesa driver is
-# overlaid on Buildroot's mesa3d (the option below). Its firmware is a package.
-source "$BR2_EXTERNAL_OPENHC_PATH/ea/common/packages/powervr-sgx-firmware/Config.in"
-
-config BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SGX
-	bool "Gallium sgx driver (powervr_sgx)"
-	depends on BR2_PACKAGE_MESA3D
-	depends on BR2_i386 || BR2_x86_64
-	select BR2_PACKAGE_MESA3D_GALLIUM_DRIVER
-	help
-	  Mesa's sgx gallium driver for the PowerVR SGX545 under the
-	  powervr_sgx kernel driver, from the powervr_sgx submodule's
-	  mesa/ overlay (board/external.mk). Render-only: kmsro pairs it
-	  with the display device (simpledrm).
+# powervr_sgx is a br2-external tree of its own (its buildroot/): the kernel
+# driver as a linux extension, the microkernel and Mesa's sgx driver. build/build.sh
+# fetches the pinned release (board/ea/common/patches/powervr-sgx/powervr-sgx.hash)
+# and adds it for a board that uses it.
 
 # Built firmware (not a package): its rule lives with its source in firmware/.
 source "$BR2_EXTERNAL_OPENHC_PATH/ea/common/firmware/dsp/adau1451/Config.in"

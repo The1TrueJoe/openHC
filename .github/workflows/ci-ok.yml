@@ -11,6 +11,10 @@
 #   success  when all of them passed, or none was needed.
 # Branch protection requires ci-ok from any source, so the status satisfies it.
 #
+# A bump pull request opened by powervr-sgx-bump.yml with GITHUB_TOKEN starts
+# no pull_request runs; that workflow dispatches images on its branch, and ci-ok
+# counts the dispatched runs for those branches.
+#
 # workflow_run fires only from this file's copy on the default branch: a PR
 # that adds an area gets ci-ok for it once that lands. The area list is the
 # workflow names below and AREAS in the script; keep them in step.
@@ -36,7 +40,12 @@ jobs:
   status:
     # Main pushes need no status; a PR's runs do.
     # Fork PRs get a read-only token on pull_request (403 on statuses); workflow_run posts ci-ok for them.
-    if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || github.event.workflow_run.event == 'pull_request'
+    if: >-
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      github.event.workflow_run.event == 'pull_request' ||
+      (github.event.workflow_run.event == 'workflow_dispatch' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       startsWith(github.event.workflow_run.head_branch, 'bump/powervr-sgx-'))
     runs-on: ubuntu-latest
     steps:
       - name: Post ci-ok
@@ -45,6 +54,7 @@ jobs:
           R: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.head.sha }}
           EVENT: ${{ github.event_name }}
+          RUN_EVENT: ${{ github.event.workflow_run.event || 'pull_request' }}
           AREAS: docs flasher daemons io-mcu tools images
         run: |
           set -euo pipefail
@@ -53,7 +63,7 @@ jobs:
           [ "$EVENT" = pull_request ] && sleep 30
           names=$(jq -nc --arg a "$AREAS" '$a | split(" ")')
           # The newest run of each area for this commit (a re-run keeps its id).
-          runs=$(gh api --paginate "repos/$R/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
+          runs=$(gh api --paginate "repos/$R/actions/runs?head_sha=$SHA&event=$RUN_EVENT&per_page=100" \
                    -q '.workflow_runs[]' | jq -sc --argjson n "$names" \
                    '[.[] | select(.name as $x | $n | index($x))] | group_by(.name) | map(max_by(.id))
                     | map({name, status, conclusion, url: .html_url})')

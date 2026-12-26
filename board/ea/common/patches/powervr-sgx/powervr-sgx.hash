@@ -1,0 +1,5 @@
+# The powervr_sgx version every EA image builds: the one place it is set.
+# build/build.sh reads the version from the file name below, and Buildroot
+# checks the download against the sum. .github/workflows/powervr-sgx-bump.yml
+# rewrites this line for new releases.
+sha256  077ac639e14d707fbb3ce2b7eed0be2736f905e6bb72fd239a87dc6d81c7fd0c  powervr-sgx-0df7f63dfeac9eccf752eceaed43eab7570f9fca.tar.gz

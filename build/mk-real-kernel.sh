@@ -96,11 +96,11 @@ fi
 
 # powervr_sgx is built in and probes before the rootfs is mounted, so its
 # microkernel is linked into the kernel (EXTRA_FIRMWARE), from the target tree
-# the powervr-sgx-firmware package installed it into.
-FW=powervr_sgx/sgx545_ukernel.bin
+# powervr_sgx's firmware package (BR2_PACKAGE_POWERVR_SGX_FIRMWARE) installed it into.
+FW=powervr_sgx/sgx545.usse
 FWDIR="$OUT/target/lib/firmware"
 if grep -q '^CONFIG_DRM_POWERVR_SGX=y' "$SRC/.config"; then
-	[ -f "$FWDIR/$FW" ] || { echo "mk-real-kernel: no $FWDIR/$FW (powervr-sgx-firmware)" >&2; exit 1; }
+	[ -f "$FWDIR/$FW" ] || { echo "mk-real-kernel: no $FWDIR/$FW (BR2_PACKAGE_POWERVR_SGX_FIRMWARE)" >&2; exit 1; }
 	"$SRC/scripts/config" --file "$SRC/.config" \
 		--set-str EXTRA_FIRMWARE "$FW" --set-str EXTRA_FIRMWARE_DIR "$FWDIR"
 	"${MAKE[@]}" olddefconfig
