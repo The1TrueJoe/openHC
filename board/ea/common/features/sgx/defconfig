@@ -1,5 +1,6 @@
-# sgx: the PowerVR SGX545 under powervr_sgx, from the powervr_sgx submodule's
-# br2-external tree (board/ea/common/powervr_sgx/buildroot; build/build.sh adds it).
+# sgx: the PowerVR SGX545 under powervr_sgx, from powervr_sgx's br2-external tree
+# at the pinned release (board/ea/common/patches/powervr-sgx/powervr-sgx.hash;
+# build/build.sh fetches and adds it).
 # The kernel driver comes in as a linux extension (its options: linux.fragment),
 # with the open microkernel it loads at probe. Only the SGX545 is built.
 BR2_LINUX_KERNEL_EXT_POWERVR_SGX=y

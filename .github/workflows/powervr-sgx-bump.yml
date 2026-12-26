@@ -1,0 +1,112 @@
+# Bumps the powervr_sgx pin (board/ea/common/patches/powervr-sgx/powervr-sgx.hash)
+# when powervr_sgx publishes a release.
+#
+# openHC tracks one major version: for 0.x that is the 0.minor series, after
+# that the major. A newer release in the pinned major opens a pull request that
+# merges itself (squash) once ci-ok passes. A newer major, or a first release
+# while the pin is a commit, opens one that waits for review.
+#
+# Pull requests opened with GITHUB_TOKEN start no workflows. With the secret
+# OHC_BUMP_TOKEN (a token that can push and open pull requests here) they get CI
+# like any other. Without it, this workflow dispatches images.yml on the bump
+# branch and ci-ok.yml counts that run; main's own image build then waits for the
+# next push.
+name: powervr-sgx-bump
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: powervr-sgx-bump
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Open bump pull requests
+        env:
+          GH_TOKEN: ${{ secrets.OHC_BUMP_TOKEN || github.token }}
+          OWN_TOKEN: ${{ secrets.OHC_BUMP_TOKEN != '' }}
+          UPSTREAM: The1TrueJoe/powervr_sgx
+          PIN: board/ea/common/patches/powervr-sgx/powervr-sgx.hash
+        run: |
+          set -euo pipefail
+          cur=$(sed -n 's/^sha256  *[0-9a-f]\{64\}  *powervr-sgx-\(.*\)\.tar\.gz$/\1/p' "$PIN")
+          [ -n "$cur" ] || { echo "no pin in $PIN" >&2; exit 1; }
+          echo "pinned: $cur"
+
+          # 0.x: the 0.minor series; else the major.
+          track() { v=${1#v}; case $v in 0.*) echo "0.$(echo "$v" | cut -d. -f2)" ;; *) echo "${v%%.*}" ;; esac; }
+          newer() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sort -V | tail -1)" = "${1#v}" ]; }
+
+          tags=$(gh api --paginate "repos/$UPSTREAM/releases" \
+                   -q '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
+                 grep -E '^v?[0-9]+\.[0-9]+\.[0-9]+$' | sort -V || true)
+          [ -n "$tags" ] || { echo "no releases"; exit 0; }
+          latest=$(echo "$tags" | tail -1)
+
+          same="" major=""
+          if echo "$cur" | grep -qE '^v?[0-9]+\.[0-9]+\.[0-9]+$'; then
+            for t in $tags; do
+              [ "$(track "$t")" = "$(track "$cur")" ] && newer "$t" "$cur" && same=$t
+            done
+            [ "$(track "$latest")" != "$(track "$cur")" ] && newer "$latest" "$cur" && major=$latest
+          else
+            major=$latest   # moving off a commit pin is a review
+          fi
+          echo "same major: ${same:-none}; new major: ${major:-none}"
+
+          git fetch -q --depth 1 origin main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          open=$(gh pr list --state open --base main --json number,headRefName \
+                   -q '.[] | select(.headRefName | startswith("bump/powervr-sgx-")) | "\(.number) \(.headRefName)"')
+
+          propose() {   # <version> <auto|review>
+            ver=$1 kind=$2 branch="bump/powervr-sgx-$1"
+            if echo "$open" | grep -q " $branch\$"; then echo "$branch: already open"; return; fi
+            tgz="$RUNNER_TEMP/powervr-sgx-$ver.tar.gz"
+            curl -fsSL --retry 3 -o "$tgz" "https://github.com/$UPSTREAM/archive/$ver/powervr-sgx-$ver.tar.gz"
+            if ! tar -tzf "$tgz" | grep -q '^[^/]*/buildroot/external.desc$'; then
+              echo "$ver: no buildroot/ tree, skipped"; return
+            fi
+            sum=$(sha256sum "$tgz" | cut -d' ' -f1)
+            git checkout -q -B "$branch" origin/main
+            sed -i "s/^sha256  .*  powervr-sgx-.*\.tar\.gz\$/sha256  $sum  powervr-sgx-$ver.tar.gz/" "$PIN"
+            git commit -q -am "powervr_sgx $ver"
+            # the bot's own branch; a stale one from a closed pull request is replaced
+            git push -q -f origin "$branch"
+            if [ "$kind" = auto ]; then
+              note="A release in the pinned major version: this merges itself once ci-ok passes."
+            else
+              note="A new major version (or the first release after a commit pin): review before merging."
+            fi
+            pr=$(gh pr create --base main --head "$branch" --title "powervr_sgx $ver" \
+                   --body "Bumps the powervr_sgx pin from \`$cur\` to [$ver](https://github.com/$UPSTREAM/releases/tag/$ver). $note")
+            echo "$pr"
+            [ "$kind" = auto ] && gh pr merge "$pr" --auto --squash --delete-branch
+            # Close older bump pull requests of the same kind.
+            echo "$open" | while read -r n b; do
+              [ -n "$n" ] || continue
+              v=${b#bump/powervr-sgx-}
+              if { [ "$kind" = auto ] && [ "$(track "$v")" = "$(track "$ver")" ]; } ||
+                 { [ "$kind" = review ] && [ "$(track "$v")" != "$(track "$cur")" ]; }; then
+                gh pr close "$n" --delete-branch --comment "Superseded by $pr."
+              fi
+            done
+            [ "$OWN_TOKEN" = true ] || gh workflow run images.yml --ref "$branch"
+          }
+
+          [ -n "$same" ] && propose "$same" auto
+          [ -n "$major" ] && propose "$major" review
+          exit 0

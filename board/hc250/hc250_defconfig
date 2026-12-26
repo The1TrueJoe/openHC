@@ -63,6 +63,7 @@ BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_OPENHC_PATH)/hc250/post-image.sh"
 BR2_ROOTFS_POST_SCRIPT_ARGS="hc250"
 
 # --- GPU: the SGX530 (powervr_sgx) is not built for this board yet. When it is,
-# add powervr_sgx's br2-external tree (board/ea/common/powervr_sgx/buildroot) and
-# build only this core:
+# build/build.sh adds powervr_sgx's br2-external tree for any board that selects it,
+# at the pin in board/ea/common/patches/powervr-sgx/ (add that to this board's
+# BR2_GLOBAL_PATCH_DIR for the hash check). Build only this core:
 # BR2_PACKAGE_POWERVR_SGX_SGX530=y

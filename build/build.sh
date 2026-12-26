@@ -354,6 +354,31 @@ done
     exit 1
 }
 
+# ---- powervr_sgx: the GPU driver's br2-external, by version -----------------
+#
+# Its packages download the driver like any Buildroot package. The version is
+# set in ONE place, the hash file Buildroot checks that download against
+# (bumped by .github/workflows/powervr-sgx-bump.yml), and added to the defconfig
+# here. To try a development commit, a defconfig layer (OHC_EXTRA_DEFCONFIG)
+# sets BR2_PACKAGE_POWERVR_SGX_VERSION="<sha>" and
+# BR2_PACKAGE_POWERVR_SGX_VERSION_DEV=y.
+SGX_PIN="$REPO/board/ea/common/patches/powervr-sgx/powervr-sgx.hash"
+SGX_VER="" SGX_SUM="" SGX_EXT=""
+if grep -qE '^BR2_(LINUX_KERNEL_EXT_POWERVR_SGX|PACKAGE_POWERVR_SGX|PACKAGE_MESA3D_GALLIUM_DRIVER_SGX)=y' "$EFFECTIVE"; then
+    if grep -q '^BR2_PACKAGE_POWERVR_SGX_VERSION_DEV=y$' "$EFFECTIVE"; then
+        SGX_VER=$(sed -n 's/^BR2_PACKAGE_POWERVR_SGX_VERSION="\(.*\)"$/\1/p' "$EFFECTIVE" | tail -1)
+        [ -n "$SGX_VER" ] || {
+            echo "build.sh: BR2_PACKAGE_POWERVR_SGX_VERSION_DEV needs BR2_PACKAGE_POWERVR_SGX_VERSION" >&2
+            exit 1
+        }
+    else
+        read -r SGX_SUM SGX_VER < <(sed -n 's/^sha256  *\([0-9a-f]\{64\}\)  *powervr-sgx-\(.*\)\.tar\.gz$/\1 \2/p' "$SGX_PIN") || true
+        [ -n "$SGX_VER" ] || { echo "build.sh: no powervr_sgx pin in $SGX_PIN" >&2; exit 1; }
+        printf '\n# --- powervr_sgx pin: %s ---\nBR2_PACKAGE_POWERVR_SGX_VERSION="%s"\n' \
+            "${SGX_PIN#"$REPO/"}" "$SGX_VER" >> "$EFFECTIVE"
+    fi
+fi
+
 # Compose the defconfig and stop. Useful on its own — you can read exactly what
 # a board resolves to without waiting for a build — and it is how the feature
 # composition is regression-tested when this file changes.
@@ -365,15 +390,42 @@ fi
 # BR2_EXTERNAL takes a space-separated list, so a downstream tree can add its
 # own packages and board files alongside ours.
 BR2_EXT="$REPO/board${OHC_EXTRA_EXTERNAL:+ $OHC_EXTRA_EXTERNAL}"
-# powervr_sgx's own br2-external tree (the GPU driver, its microkernel, Mesa's
-# sgx driver), for a board whose defconfig uses it. Without the submodule,
-# Kconfig would drop those options without a word.
-SGX_EXT="$REPO/board/ea/common/powervr_sgx/buildroot"
-if grep -qE '^BR2_(LINUX_KERNEL_EXT_POWERVR_SGX|PACKAGE_POWERVR_SGX|PACKAGE_MESA3D_GALLIUM_DRIVER_SGX)=y' "$EFFECTIVE"; then
-    [ -f "$SGX_EXT/external.desc" ] || {
-        echo "build.sh: $SGX_EXT is missing: git submodule update --init board/ea/common/powervr_sgx" >&2
-        exit 1
-    }
+# BR2_EXTERNAL must be a directory, so fetch the pinned release once (to the
+# path Buildroot's own download uses, so it is not fetched twice), check it, and
+# unpack its buildroot/ beside the output trees. Without it, Kconfig would drop
+# the powervr_sgx options without a word.
+if [ -n "$SGX_VER" ]; then
+    SGX_TGZ="$DL/powervr-sgx/powervr-sgx-$SGX_VER.tar.gz"
+    _sgx_dir="$(dirname "$OUT")/.powervr-sgx-$SGX_VER"
+    SGX_EXT="$_sgx_dir/buildroot"
+    if [ ! -f "$SGX_TGZ" ]; then
+        mkdir -p "$(dirname "$SGX_TGZ")"
+        curl -fsSL --retry 3 -o "$SGX_TGZ.part" \
+            "https://github.com/The1TrueJoe/powervr_sgx/archive/$SGX_VER/powervr-sgx-$SGX_VER.tar.gz"
+        mv "$SGX_TGZ.part" "$SGX_TGZ"
+    fi
+    if [ -n "$SGX_SUM" ]; then
+        _got=$( (sha256sum "$SGX_TGZ" 2>/dev/null || shasum -a 256 "$SGX_TGZ") | cut -d' ' -f1)
+        [ "$_got" = "$SGX_SUM" ] || {
+            echo "build.sh: $SGX_TGZ has sha256 $_got, the pin says $SGX_SUM" >&2
+            rm -f "$SGX_TGZ"
+            exit 1
+        }
+    fi
+    if [ ! -f "$SGX_EXT/external.desc" ]; then
+        mkdir -p "$(dirname "$_sgx_dir")"
+        _tmp=$(mktemp -d "$_sgx_dir.XXXXXX")
+        tar -xzf "$SGX_TGZ" -C "$_tmp" --strip-components=1
+        [ -f "$_tmp/buildroot/external.desc" ] || {
+            echo "build.sh: powervr_sgx $SGX_VER has no buildroot/ tree" >&2
+            rm -rf "$_tmp"
+            exit 1
+        }
+        rm -rf "$_sgx_dir"
+        mv "$_tmp" "$_sgx_dir"
+    fi
+    if [ -n "$SGX_SUM" ]; then echo ">> powervr_sgx $SGX_VER (pinned)"
+    else echo ">> powervr_sgx $SGX_VER (development commit, no hash check)"; fi
     BR2_EXT="$BR2_EXT $SGX_EXT"
 fi
 M=(make -C "$BUILDROOT_DIR" O="$OUT" BR2_EXTERNAL="$BR2_EXT"
@@ -615,11 +667,11 @@ for _root in $_gpd; do
     done
 done
 
-# Buildroot packages an external tree overlays from a submodule in a post-patch
-# hook (mesa3d: powervr_sgx's mesa/, applied by its buildroot/ package): applied
-# at extract time only, so re-extract when the overlay changed since this tree
-# last saw it.
-for _spec in "mesa3d|BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SGX|$REPO/board/ea/common/powervr_sgx/mesa $REPO/board/ea/common/powervr_sgx/drm/powervr_sgx/include/uapi $SGX_EXT/package/powervr-sgx"; do
+# Buildroot packages an external tree overlays in a post-patch hook (mesa3d:
+# powervr_sgx's mesa/, applied by its buildroot/ package): applied at extract
+# time only, so re-extract when the overlay changed since this tree last saw it
+# (a new pin need not change it).
+for _spec in "mesa3d|BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SGX|${SGX_EXT%/buildroot}/mesa ${SGX_EXT%/buildroot}/drm/powervr_sgx/include/uapi $SGX_EXT/package/powervr-sgx"; do
     IFS='|' read -r _pkg _sym _dirs <<<"$_spec"
     grep -q "^$_sym=y\$" "$OUT/.config" 2>/dev/null || continue
     # shellcheck disable=SC2086
@@ -676,7 +728,7 @@ done
 # Same shape as the linux-dirclean above: a cached step that silently ignores
 # changed input.
 for _mk in "$REPO"/packages/*/*.mk "$REPO"/board/*/packages/*/*.mk "$REPO"/board/*/*/packages/*/*.mk \
-           "$REPO"/board/*/firmware/*/*.mk "$REPO"/board/*/*/firmware/*/*/*.mk "$SGX_EXT"/package/*/*.mk; do
+           "$REPO"/board/*/firmware/*/*.mk "$REPO"/board/*/*/firmware/*/*/*.mk; do
     [ -e "$_mk" ] || continue
     case "$_mk" in
         */firmware/*) _pkg=$(basename "$_mk" .mk) ;;

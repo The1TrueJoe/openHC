@@ -84,9 +84,10 @@ source "$BR2_EXTERNAL_OPENHC_PATH/../packages/zwave-js-config/Config.in"
 source "$BR2_EXTERNAL_OPENHC_PATH/hc800/packages/ths8200/Config.in"
 source "$BR2_EXTERNAL_OPENHC_PATH/hc800/packages/hc800-acpi/Config.in"
 source "$BR2_EXTERNAL_OPENHC_PATH/hc250/packages/brcmfmac-bcm4319/Config.in"
-# powervr_sgx (the submodule at board/ea/common/powervr_sgx) is a br2-external
-# tree of its own (its buildroot/): the kernel driver as a linux extension, the
-# microkernel and Mesa's sgx driver. build/build.sh adds it for a board that uses it.
+# powervr_sgx is a br2-external tree of its own (its buildroot/): the kernel
+# driver as a linux extension, the microkernel and Mesa's sgx driver. build/build.sh
+# fetches the pinned release (board/ea/common/patches/powervr-sgx/powervr-sgx.hash)
+# and adds it for a board that uses it.
 
 # Built firmware (not a package): its rule lives with its source in firmware/.
 source "$BR2_EXTERNAL_OPENHC_PATH/ea/common/firmware/dsp/adau1451/Config.in"

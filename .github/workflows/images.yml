@@ -98,7 +98,7 @@ jobs:
     # `make toolchain` is a fraction of a full image; cap well under the build's.
     timeout-minutes: 120
     steps:
-      # The powervr_sgx submodule: the EA GPU driver (kernel and Mesa) — same as `build`.
+      # Submodules (iio-fan) — same as `build`.
       - uses: actions/checkout@v4
         with:
           submodules: recursive
@@ -225,7 +225,7 @@ jobs:
           sudo docker image prune -af >/dev/null 2>&1 || true
           df -h / | tail -1
 
-      # The powervr_sgx submodule: the EA GPU driver (kernel and Mesa).
+      # Submodules (iio-fan). powervr_sgx is fetched by build.sh at its pin.
       - uses: actions/checkout@v4
         with:
           submodules: recursive
