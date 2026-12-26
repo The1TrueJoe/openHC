@@ -19,10 +19,14 @@ on a port of its GPL kernel driver. That story is in
 
 | Layer | What | Where it comes from |
 |---|---|---|
-| Kernel driver | `powervr_sgx`, render-only (`/dev/dri/renderD128`) | `drm/powervr_sgx` of the `board/ea/common/powervr_sgx` submodule, mirrored to `drivers/gpu/drm/powervr_sgx` (`board/external.mk`) |
-| Microkernel | `/lib/firmware/powervr_sgx/sgx545_ukernel.bin` (MIT) | the release's firmware package (`powervr-sgx-firmware`) |
+| Kernel driver | `powervr_sgx`, render-only (`/dev/dri/renderD128`) | `drm/powervr_sgx` of the `board/ea/common/powervr_sgx` submodule, copied to `drivers/gpu/drm/powervr_sgx` by its linux extension (`BR2_LINUX_KERNEL_EXT_POWERVR_SGX`) |
+| Microkernel | `/lib/firmware/powervr_sgx/sgx545.usse` (MIT) | built from the submodule's `ukernel/` for the SGX545 only (`BR2_PACKAGE_POWERVR_SGX_FIRMWARE`) |
 | Display | `ce5300-drm`: the display controller and the HDMI transmitter, at the monitor's preferred 480p, 720p or 1080p (`/dev/fb0` through fbdev emulation). It replaces `simpledrm` on CEFDK's framebuffer early in boot; `ce5300_drm.takeover=0` keeps `simpledrm` | `board/ea/common/kernel/drivers/gpu/drm/ce5300`, see [display](/ea/display/) |
 | GL | Mesa 26.2.5 with the `sgx` gallium driver: EGL, OpenGL ES 2.0, GBM | Buildroot's `mesa3d` with the submodule's `mesa/` overlay (`BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SGX`) |
+
+All three come from powervr_sgx's own Buildroot external tree, the submodule's
+`buildroot/`, which `build/build.sh` adds to `BR2_EXTERNAL` for the EA boards.
+`features/sgx` selects the SGX545 alone, so nothing for the other SGX cores is built.
 | Web view | WPE WebKit's DRM platform, run by `webview` | Buildroot's `wpewebkit` (WPE Platform, `build/buildroot-patches/0005`) |
 
 The GPU only renders. Mesa's kmsro pairs it with the display device:

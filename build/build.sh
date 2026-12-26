@@ -365,6 +365,17 @@ fi
 # BR2_EXTERNAL takes a space-separated list, so a downstream tree can add its
 # own packages and board files alongside ours.
 BR2_EXT="$REPO/board${OHC_EXTRA_EXTERNAL:+ $OHC_EXTRA_EXTERNAL}"
+# powervr_sgx's own br2-external tree (the GPU driver, its microkernel, Mesa's
+# sgx driver), for a board whose defconfig uses it. Without the submodule,
+# Kconfig would drop those options without a word.
+SGX_EXT="$REPO/board/ea/common/powervr_sgx/buildroot"
+if grep -qE '^BR2_(LINUX_KERNEL_EXT_POWERVR_SGX|PACKAGE_POWERVR_SGX|PACKAGE_MESA3D_GALLIUM_DRIVER_SGX)=y' "$EFFECTIVE"; then
+    [ -f "$SGX_EXT/external.desc" ] || {
+        echo "build.sh: $SGX_EXT is missing: git submodule update --init board/ea/common/powervr_sgx" >&2
+        exit 1
+    }
+    BR2_EXT="$BR2_EXT $SGX_EXT"
+fi
 M=(make -C "$BUILDROOT_DIR" O="$OUT" BR2_EXTERNAL="$BR2_EXT"
    BR2_DL_DIR="$DL" BR2_JLEVEL="$JOBS")
 
@@ -604,14 +615,15 @@ for _root in $_gpd; do
     done
 done
 
-# Buildroot packages board/external.mk overlays from a submodule in a
-# post-patch hook (mesa3d: powervr_sgx's mesa/): applied at extract time only, so
-# re-extract when the overlay changed since this tree last saw it.
-for _spec in "mesa3d|BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SGX|$REPO/board/ea/common/powervr_sgx/mesa $REPO/board/ea/common/powervr_sgx/drm/powervr_sgx/include/uapi"; do
+# Buildroot packages an external tree overlays from a submodule in a post-patch
+# hook (mesa3d: powervr_sgx's mesa/, applied by its buildroot/ package): applied
+# at extract time only, so re-extract when the overlay changed since this tree
+# last saw it.
+for _spec in "mesa3d|BR2_PACKAGE_MESA3D_GALLIUM_DRIVER_SGX|$REPO/board/ea/common/powervr_sgx/mesa $REPO/board/ea/common/powervr_sgx/drm/powervr_sgx/include/uapi $SGX_EXT/package/powervr-sgx"; do
     IFS='|' read -r _pkg _sym _dirs <<<"$_spec"
     grep -q "^$_sym=y\$" "$OUT/.config" 2>/dev/null || continue
     # shellcheck disable=SC2086
-    _sum=$( (find $_dirs -type f -print | LC_ALL=C sort | xargs cat; grep -F -A30 "ifeq (\$($_sym),y)" "$REPO/board/external.mk" || true) | cksum | cut -d' ' -f1)
+    _sum=$(find $_dirs -type f -print | LC_ALL=C sort | xargs cat | cksum | cut -d' ' -f1)
     _sumf="$OUT/build/.ohc-overlay-$_pkg.sum"
     if [ -n "$(ls -d "$OUT"/build/"$_pkg"-[0-9]* 2>/dev/null)" ] && [ "$(cat "$_sumf" 2>/dev/null)" != "$_sum" ]; then
         echo ">> $_pkg: openHC's overlay changed — re-extracting"
@@ -635,7 +647,7 @@ done
 #     OVERRIDE_SRCDIR set, configure depends on it only order-only, so the copy
 #     refreshes and nothing rebuilds.
 #
-#   * a downloaded package whose .mk we wrote (e.g. powervr-sgx-firmware) never re-runs its
+#   * a downloaded package whose .mk we wrote (e.g. the old powervr-sgx-firmware) never re-runs its
 #     install commands, so a change to what it installs -- a patched header, a
 #     new symlink -- never reaches staging. cairo then fails against the stale
 #     header with an error naming neither package.
@@ -664,7 +676,7 @@ done
 # Same shape as the linux-dirclean above: a cached step that silently ignores
 # changed input.
 for _mk in "$REPO"/packages/*/*.mk "$REPO"/board/*/packages/*/*.mk "$REPO"/board/*/*/packages/*/*.mk \
-           "$REPO"/board/*/firmware/*/*.mk "$REPO"/board/*/*/firmware/*/*/*.mk; do
+           "$REPO"/board/*/firmware/*/*.mk "$REPO"/board/*/*/firmware/*/*/*.mk "$SGX_EXT"/package/*/*.mk; do
     [ -e "$_mk" ] || continue
     case "$_mk" in
         */firmware/*) _pkg=$(basename "$_mk" .mk) ;;

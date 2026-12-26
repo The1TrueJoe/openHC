@@ -83,6 +83,8 @@ fi
 rm -rf "$TARGET/opt/sgx-i386" "$TARGET/opt/sgx-i386-wpe" "$TARGET/usr/sbin/srvinit" \
     "$TARGET"/lib/firmware/sgx545-ukernel-*.bin "$TARGET/etc/init.d/S60sgx" \
     "$TARGET/etc/powervr.ini" "$TARGET/usr/lib/sgx-busidshim.so"
+# The old powervr-sgx-firmware package's file name; the .usse one replaced it.
+rm -f "$TARGET/lib/firmware/powervr_sgx/sgx545_ukernel.bin"
 
 # ---- EM357 Zigbee NCP image -------------------------------------------------
 # zigbee reflashes the radio to this image at boot when it runs anything

@@ -61,3 +61,8 @@ BR2_PACKAGE_UTIL_LINUX_BINARIES=y
 BR2_ROOTFS_OVERLAY="$(BR2_EXTERNAL_OPENHC_PATH)/common/rootfs-overlay $(BR2_EXTERNAL_OPENHC_PATH)/hc250/rootfs-overlay"
 BR2_ROOTFS_POST_IMAGE_SCRIPT="$(BR2_EXTERNAL_OPENHC_PATH)/hc250/post-image.sh"
 BR2_ROOTFS_POST_SCRIPT_ARGS="hc250"
+
+# --- GPU: the SGX530 (powervr_sgx) is not built for this board yet. When it is,
+# add powervr_sgx's br2-external tree (board/ea/common/powervr_sgx/buildroot) and
+# build only this core:
+# BR2_PACKAGE_POWERVR_SGX_SGX530=y

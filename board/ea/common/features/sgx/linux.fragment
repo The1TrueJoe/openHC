@@ -1,4 +1,5 @@
-# PowerVR SGX545: powervr_sgx (the powervr_sgx submodule's drm/powervr_sgx).
+# PowerVR SGX545: powervr_sgx (the submodule's drm/powervr_sgx, copied in by its
+# linux extension, BR2_LINUX_KERNEL_EXT_POWERVR_SGX).
 # Must merge after common.fragment, which turns DRM off. The fat kernel builds
 # both in (real-kernel.fragment).
 # merge_config scrapes assignments even inside comments: write symbols without "=".
