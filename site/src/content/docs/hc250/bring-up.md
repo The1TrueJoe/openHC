@@ -57,6 +57,13 @@ scp -O out/ohc_kexec.ko out/ohc-kexec.sh root@<unit>:/tmp/
 /tmp/ohc-kexec.sh http://<host>/openhc-hc250-kernel.img       # boot it
 ```
 
+**The display clock.** Stock drives DISPC from the DSI PLL
+(`CONFIG_OMAP2_DSS_USE_DSI_PLL`). The DSS clock mux switches only while both
+clocks run, so once stock's shutdown stops the PLL the mux stays on it and
+mainline's DISPC never starts (`DSS_CLK_STATUS` 0x82, not 0x81). `ohc-kexec.sh`
+disables stock's displays before the jump: stock's DPI driver then moves the
+mux back to the PRCM clock first and stops the PLL after.
+
 **Building against a kernel with no source.** Control4 never published the
 `magneto` kernel, so the module is built against the closest GPL tree (the
 2.9.0 drop's `linux-omap-2.6.32`) configured with the unit's own config.

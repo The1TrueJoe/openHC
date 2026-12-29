@@ -35,6 +35,14 @@ case "$img" in
     *) cat "$img" > $dev ;;
 esac
 dmesg | grep ohc-kexec | tail -1
+
+# Stock clocks DISPC from the DSI PLL. Disabling its displays moves the mux
+# back to the PRCM clock while the PLL still runs; past that it sticks.
+if [ $mode != dry ]; then
+    for e in /sys/devices/platform/omapdss/display*/enabled; do
+        if [ -w "$e" ]; then echo 0 > "$e"; fi
+    done
+fi
 [ $mode = load ] && { echo "ohc-kexec: loaded; echo 1 > $p/go jumps"; exit 0; }
 [ $mode = dry ] || { echo "ohc-kexec: jumping; the console moves to the new kernel"; sync; }
 echo $mode > $p/go
