@@ -26,7 +26,7 @@ The flasher asks what the controller should run and downloads it for you:
 | HC-800 | ✅ |
 | EA-1 | ✅ |
 | EA-3 | ✅ |
-| EA-5 | ❌ |
+| EA-5 | ✅ |
 | CA-1 | ✅ |
 | CA-10 | ❌ |
 | Core-1 | ❌ |
@@ -37,6 +37,11 @@ The flasher asks what the controller should run and downloads it for you:
 
 These are the controllers I have on hand. More will come. I do not plan to work
 on models older than the HC-250 (HC-200, HC-300, HC-500, HC-1000).
+
+One of the biggest challenges in bringing up the EA series was a driver for its
+integrated PowerVR SGX GPU. That driver is its own project,
+[powervr_sgx](https://github.com/The1TrueJoe/powervr_sgx). openHC builds it in,
+but please report graphics problems there.
 
 ## Install
 
@@ -65,7 +70,7 @@ How each controller takes it, all over SSH from whatever it runs now:
 
 | Controller | What the install writes |
 |---|---|
-| EA-1, EA-3 | the kernel slot ahead of p1, then the root on p1 from a RAM installer |
+| EA-1, EA-3, EA-5 | the kernel slot ahead of p1, then the root on p1 from a RAM installer |
 | CA-1 | a one-boot RAM installer on its boot partition, then the root on p2 from it; `/data` is replaced |
 | HC-800 | a kernel partition and a GRUB entry; Control4's root is kept |
 | HC-250 | the interior SD card |
