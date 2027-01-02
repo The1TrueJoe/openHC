@@ -586,19 +586,19 @@ mod tests {
     }
     #[test]
     fn an_s32_port_keeps_s32_in_shairport_and_live_routes() {
-        let out_s32 = Port { id: "audio1".into(), label: "Audio 1".into(), device: "hw:CARD=openhcea5,DEV=0".into(), pcm: "ohc_audio1".into(), format: Some("S32_LE".into()), ..Default::default() };
+        let out_s32 = Port { id: "coax1".into(), label: "Coax 1".into(), device: "hw:CARD=openhcea5,DEV=1".into(), pcm: "ohc_coax1".into(), format: Some("S32_LE".into()), ..Default::default() };
         let out_s16 = Port { id: "analog1".into(), label: "Analog 1".into(), device: "hw:CARD=Intel,DEV=0".into(), pcm: "ohc_analog1".into(), format: None, ..Default::default() };
-        let in_s32 = Port { id: "in1".into(), label: "In 1".into(), device: "hw:CARD=openhcea5,DEV=0".into(), pcm: "ohc_in_audio1".into(), format: Some("S32_LE".into()), ..Default::default() };
+        let in_s32 = Port { id: "in1".into(), label: "In 1".into(), device: "hw:CARD=openhcea5,DEV=0".into(), pcm: "ohc_in_analog1".into(), format: Some("S32_LE".into()), ..Default::default() };
 
-        assert!(shairport_conf("EA-5 Audio 1", &out_s32, 0, true).contains("output_format = \"S32_LE\";"));
+        assert!(shairport_conf("EA-5 Coax 1", &out_s32, 0, true).contains("output_format = \"S32_LE\";"));
         assert!(!shairport_conf("Analog 1", &out_s16, 0, true).contains("output_format"));
-        assert!(librespot_args("EA-5 Audio 1", &out_s32, 0, "/tmp/h").windows(2).any(|w| w == ["--format", "S32"]));
+        assert!(librespot_args("EA-5 Coax 1", &out_s32, 0, "/tmp/h").windows(2).any(|w| w == ["--format", "S32"]));
         assert!(!librespot_args("Analog 1", &out_s16, 0, "/tmp/h").iter().any(|a| a == "--format"));
 
         let b = Board { outputs: vec![out_s32, out_s16], inputs: vec![in_s32], rate: 48000, helpers: vec![], product: "EA-5".into() };
         let e = Endpoints {
             routes: vec![
-                crate::config::Route { input: "in1".into(), output: "audio1".into() },
+                crate::config::Route { input: "in1".into(), output: "coax1".into() },
                 crate::config::Route { input: "in1".into(), output: "analog1".into() },
             ],
             ..Default::default()

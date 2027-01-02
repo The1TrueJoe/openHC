@@ -18,9 +18,10 @@ Bluetooth LE, LM75 sensor, SGX545/DRM probe and writable `/dev/mtd0` verified
 on hardware (see [Measured on an EA-5 v1](#measured-on-an-ea-5-v1)). CP2108
 Zigbee and DB9 serials (#240) and `iod` finding the line-discipline IO-MCU (#239)
 were checked on the same board before they merged, and re-verified on
-`852b079-dev` together with physical analog output mapping (`Audio 1` on rear
-`AUDIO OUT 1`, `Audio 3` on rear `AUDIO OUT 2`) and the `ltc1695` fan driver
-(#243).
+`852b079-dev` together with physical output mapping (`Analog 1` on rear
+`AUDIO OUT 1`, `Coax 1` on rear `DIGITAL AUDIO OUT 1`, `Analog 2` on rear
+`AUDIO OUT 2`, leaving `Coax 2` on `DIGITAL AUDIO OUT 2`) and the `ltc1695` fan
+driver (#243).
 **EA-5 v2** has not been tested on hardware yet. The remaining items are tracked
 on [issue #128](https://github.com/The1TrueJoe/openHC/issues/128).
 
@@ -125,14 +126,15 @@ No EA-5 DSP program exists in openHC yet, so the DSPs are left as they come up.
 ## What openHC does
 
 - **Card `openhcea5`** (`snd-soc` driver `ea5-fpga`): one PCM per FPGA pair, each
-  playback and capture, 48 kHz, S16/S24_3LE/S32. The PCMs are named in the
-  device tree (`control4,link-names`), `Audio 1` to `Audio 4` until each jack is
-  checked; rename them in `ea-audio-fpga.dtsi` as they are. The DSPs are on the card as aux
-  devices, controls prefixed `Zone 1` / `Zone 2`.
-- **Routing, DSPs bypassed**: PCM 0 (`Audio 1`) analog 1 (verified on rear
-  `AUDIO OUT 1`), PCM 1 (`Audio 2`) coax 1, PCM 2 (`Audio 3`) analog 2 (verified
-  on rear `AUDIO OUT 2`), PCM 3 (`Audio 4`) coax 2, in and out. The DSP inputs
-  get stock's routing, so a program can be switched in later.
+  playback and capture, 48 kHz, S16/S24_3LE/S32. `control4,link-names` in
+  `ea-audio-fpga.dtsi` names them `Analog 1`, `Coax 1`, `Analog 2` and `Coax 2`
+  (`ohc_analog1`, `ohc_coax1`, `ohc_analog2`, `ohc_coax2`; capture `ohc_in_*`).
+  The DSPs are on the card as aux devices, controls prefixed `Zone 1` / `Zone 2`.
+- **Routing, DSPs bypassed**: PCM 0 (`Analog 1`) analog 1 (verified on rear
+  `AUDIO OUT 1`), PCM 1 (`Coax 1`) coax 1 (verified on rear `DIGITAL AUDIO OUT 1`),
+  PCM 2 (`Analog 2`) analog 2 (verified on rear `AUDIO OUT 2`), PCM 3 (`Coax 2`)
+  coax 2 (remaining S/PDIF transmit pair), in and out. The DSP inputs get
+  stock's routing, so a program can be switched in later.
 - **`Matrix N Volume`**: one control per matrix output, 32 values (one per
   input), so any route can be changed with `amixer`.
 - **DAC mute** follows playback: unmuted while any playback runs.
@@ -147,9 +149,9 @@ No EA-5 DSP program exists in openHC yet, so the DSPs are left as they come up.
   (`/dev/ohc/serial/1` and `2`, with modem lines); the combo jacks are 3 and 4.
 
 Not done: sweeping sub-30% fan levels, a physical DB9 loopback, an EA-5 DSP
-program, sample rates other than 48 kHz, analog input and coax S/PDIF jack,
-HDMI monitor and switch port-to-jack verification, eSATA SoC AHCI enable (see
-below), and end-to-end return-to-stock verification.
+program, sample rates other than 48 kHz, `Coax 2` output and analog/coax
+capture jack order, HDMI monitor and switch port-to-jack verification, eSATA
+SoC AHCI enable (see below), and end-to-end return-to-stock verification.
 
 ## Measured on an EA-5 v1
 
@@ -164,7 +166,7 @@ stock OS `3.3.2.651066-res` / kernel `3.12.74`, then installed over SSH with
 | Secure boot | Stock `/proc/hostinfo` prints `Secure Boot: Enabled`, `Secure Firmware: Enabled`; DFX `01:0b.7` BAR0 `+0x60 = 0x018DB335` (bit 0 set). `install_ramboot` appends MFH item `[11]` cleanly (stock `count=11`, `0x91200` free, `0xa0f1c=0x01` → `0x00`) |
 | RAM & flash | 2048 MB DDR3; stock e820 reserves `0x0c800000–0x7fffffff` (identical to EA-3 v2); openHC `MemTotal: 1783388 kB` (`free -m`: 1741 MB total, 1649 MB available). eMMC `SEM08G` (`p1` 5.9 GB after growfs, `p2` 1 GB `recfs` untouched). SPI-NOR `S25FL128S` (16 MiB, 64 KiB erase) exposed as `/dev/mtd0` |
 | Audio FPGA | Stock `fpga_flash` reports **45T FPGA (`0x4028`)**, rev 7 (XCF16P PROM path for rev ≤ 4). `ea5-fpga` binds `02:00.0` `10ee:0007`: rev 7, 4080-byte blocks (`0x3fc` dwords), PCI-MSI IRQ 48 firing cleanly. `control`: `0x0d68b80c` playing vs `0x0d6ab80c` idle (`BIT(17)` DAC soft mute); `status = 0x000f0000` with no S/PDIF cable |
-| FPGA formats & matrix | Internal matrix loopback (`out0/1 ← in0/1`, 1 kHz/2 kHz at 48 kHz): `S16_LE`, `S24_3LE` (packed), and `S32_LE` (**24-bit left-justified**; right-justified input measures `-48.16 dB`, capture LSB always `0x00`) all loop back at `-0.00 dB`, `0.000%` THD+N on 24/32-bit. Gain scale confirmed: `0x30f` (783) = `0.00 dB`, `723` = `-6.00 dB`, `583` = `-20.00 dB`, `0` = mute (`-∞ dB`). Idle capture: `DEV=0` and `DEV=2` carry 24-bit analog ADC noise floor; `DEV=1` and `DEV=3` read zero (unlocked S/PDIF). Physical analog playback verified (including direct `S32_LE` 48 kHz): `Audio 1` (`DEV=0`, DAC 1) = rear `AUDIO OUT 1`, `Audio 3` (`DEV=2`, DAC 2) = rear `AUDIO OUT 2`, idle reboot transient inaudible on a line-in amplifier |
+| FPGA formats & matrix | Internal matrix loopback (`out0/1 ← in0/1`, 1 kHz/2 kHz at 48 kHz): `S16_LE`, `S24_3LE` (packed), and `S32_LE` (**24-bit left-justified**; right-justified input measures `-48.16 dB`, capture LSB always `0x00`) all loop back at `-0.00 dB`, `0.000%` THD+N on 24/32-bit. Gain scale confirmed: `0x30f` (783) = `0.00 dB`, `723` = `-6.00 dB`, `583` = `-20.00 dB`, `0` = mute (`-∞ dB`). Idle capture: `DEV=0` and `DEV=2` carry 24-bit analog ADC noise floor; `DEV=1` and `DEV=3` read zero (unlocked S/PDIF). Physical playback verified (direct `S32_LE` 48 kHz): `Analog 1` (`DEV=0`, DAC 1) = rear `AUDIO OUT 1`, `Coax 1` (`DEV=1`, S/PDIF 1) = rear `DIGITAL AUDIO OUT 1`, `Analog 2` (`DEV=2`, DAC 2) = rear `AUDIO OUT 2` (`Coax 2` on `DEV=3` is the remaining S/PDIF 2 pair; capture jack order unverified), idle reboot transient inaudible on a line-in amplifier |
 | DSPs & I²C | `i2c-3`: `0x38` and `0x39` both bind `adau1451_c4` with no errors (DSPs bypassed until an EA-5 DSP program exists). `i2c-0`: `0x48` `lm75` (bound), `0x68` `ds1339` RTC (unprobed; `rtc_cmos` provides `rtc0`), `0x74` **LTC1695 SMBus fan controller** (confirmed by stock `c4faultd.log` and live test) |
 | USB-serial (CP2108) | `10c4:ea71` on internal EHCI `0000:01:0d.2` (rear USB is `0000:01:0d.1`, `gpio_oc=97`, `gpio_pwr=44`): `if00` = EM357 Zigbee (with #240 udev rule: updated `4.7.2.0 → 6.7.8.0` EZSP v8 at 57600 baud, `zigbee-bridge` formed a network), `if01` = DB9 `RS-232 port 1`, `if02` = DB9 `RS-232 port 2` (loopback untested), `if03` = unused |
 | IO-MCU | Clean-room `openhc-1.0.0+30ff0493` flashed over `ttyS1` (8250_pci, 460800 baud), `27 of 27` pin entries applied, `online=1`; all 4 relays click; 4 open contacts read raw GPIO `0`; 9 IR emitters + receiver exposed; `ttyOHC0` `mode` toggles `ir ↔ serial` |
