@@ -26,7 +26,10 @@
 		/* ALSA card id "openhcea5" */
 		model = "openhc-ea5";
 		control4,dsps = <&dsp0 &dsp1>;
-		/* One per FPGA stream pair; rename each once its jacks are verified (#128). */
-		control4,link-names = "Audio 1", "Audio 2", "Audio 3", "Audio 4";
+		/*
+		 * Pair 0..3 match ea5_default_routes: analog 1, coax 1, analog 2, coax 2
+		 * (Coax 2 playback and analog/coax capture jack order remain unverified, #128).
+		 */
+		control4,link-names = "Analog 1", "Coax 1", "Analog 2", "Coax 2";
 	};
 };

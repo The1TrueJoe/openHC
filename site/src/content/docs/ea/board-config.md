@@ -313,8 +313,8 @@ to HDMI mode if CEFDK left it in DVI. See [HDMI out](/ea/audio/#hdmi-out-every-e
 
 Each card names its PCMs in the device tree: the EA3's three links are `Analog`,
 `Coax` and `Coax in` (`link-name` on each `simple-audio-card,dai-link`, from
-openHC's patch `0020`), and the EA-5's four stream pairs are `Audio 1` to
-`Audio 4` (`control4,link-names`) until each jack is checked on hardware.
+openHC's patch `0020`), and the EA-5's four stream pairs are `Analog 1`,
+`Coax 1`, `Analog 2` and `Coax 2` (`control4,link-names`).
 
 **EA3 analog** is CE5300 I2S1 → ADAU1451 SigmaDSP → AK4621. Tone is done by the
 DSP, not audiod's software stage: the codec's `firmware-name`

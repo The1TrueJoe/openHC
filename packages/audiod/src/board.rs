@@ -393,24 +393,43 @@ mod tests {
             std::fs::write(p.join("info"), format!("card: 0\ndevice: 0\nid: {name}\nname: \nsubname: subdevice #0\n")).unwrap();
         };
         pcm("card1", "HDMI", "pcm0p", "HDMI");
+        pcm("card0", "openhcea5", "pcm3p", "Coax 2 snd-soc-dummy-dai-3");
+        pcm("card0", "openhcea5", "pcm3c", "Coax 2 snd-soc-dummy-dai-3");
+        pcm("card0", "openhcea5", "pcm2p", "Analog 2 snd-soc-dummy-dai-2");
+        pcm("card0", "openhcea5", "pcm2c", "Analog 2 snd-soc-dummy-dai-2");
         pcm("card0", "openhcea5", "pcm1p", "Coax 1 snd-soc-dummy-dai-1");
         pcm("card0", "openhcea5", "pcm1c", "Coax 1 snd-soc-dummy-dai-1");
         pcm("card0", "openhcea5", "pcm0p", "Analog 1 snd-soc-dummy-dai-0");
+        pcm("card0", "openhcea5", "pcm0c", "Analog 1 snd-soc-dummy-dai-0");
         std::fs::write(d.join("cards"), "").unwrap();
         let ps = pcms(&d);
         std::fs::remove_dir_all(&d).unwrap();
         let got: Vec<_> = ps.iter().map(|p| (p.card, p.card_id.as_str(), p.device, p.capture)).collect();
-        assert_eq!(got, [(0, "openhcea5", 0, false), (0, "openhcea5", 1, false), (0, "openhcea5", 1, true), (1, "HDMI", 0, false)]);
+        assert_eq!(got, [
+            (0, "openhcea5", 0, false), (0, "openhcea5", 0, true),
+            (0, "openhcea5", 1, false), (0, "openhcea5", 1, true),
+            (0, "openhcea5", 2, false), (0, "openhcea5", 2, true),
+            (0, "openhcea5", 3, false), (0, "openhcea5", 3, true),
+            (1, "HDMI", 0, false),
+        ]);
 
         let outs = ports(&ps, false, "ohc_");
         let o: Vec<_> = outs.iter().map(|p| (p.id.as_str(), p.label.as_str(), p.device.as_str(), p.pcm.as_str())).collect();
         assert_eq!(o, [
             ("analog1", "Analog 1", "hw:CARD=openhcea5,DEV=0", "ohc_analog1"),
+            ("analog2", "Analog 2", "hw:CARD=openhcea5,DEV=2", "ohc_analog2"),
             ("coax1", "Coax 1", "hw:CARD=openhcea5,DEV=1", "ohc_coax1"),
+            ("coax2", "Coax 2", "hw:CARD=openhcea5,DEV=3", "ohc_coax2"),
             ("hdmi", "HDMI", "hw:CARD=HDMI,DEV=0", "ohc_hdmi"),
         ]);
         let ins = ports(&ps, true, "ohc_in_");
-        assert_eq!((ins[0].id.as_str(), ins[0].pcm.as_str()), ("coax1", "ohc_in_coax1"));
+        let i: Vec<_> = ins.iter().map(|p| (p.id.as_str(), p.pcm.as_str())).collect();
+        assert_eq!(i, [
+            ("analog1", "ohc_in_analog1"),
+            ("analog2", "ohc_in_analog2"),
+            ("coax1", "ohc_in_coax1"),
+            ("coax2", "ohc_in_coax2"),
+        ]);
     }
 
     #[test]
@@ -504,11 +523,11 @@ mod tests {
         assert_eq!(format_of(&dump("S24_3LE"), Some("S32_LE")), None);
         assert_eq!(format_of(&dump("S16_LE S32_LE"), Some("FLOAT_LE")).as_deref(), Some("S16_LE"));
 
-        let mut p = Pcm { card: 1, card_id: "openhcea5".into(), device: 0, capture: false, name: "Audio 1 snd-soc-dummy-dai-0".into(), ..Pcm::default() };
+        let mut p = Pcm { card: 1, card_id: "openhcea5".into(), device: 0, capture: false, name: "Analog 1 snd-soc-dummy-dai-0".into(), ..Pcm::default() };
         apply_udev(&mut p, "OHC_AUDIO_FORMAT=S32_LE");
         assert_eq!(ports(&[p], false, "ohc_")[0].format.as_deref(), Some("S32_LE"));
 
-        let mut bad = Pcm { card: 1, card_id: "openhcea5".into(), device: 0, capture: false, name: "Audio 1 snd-soc-dummy-dai-0".into(), ..Pcm::default() };
+        let mut bad = Pcm { card: 1, card_id: "openhcea5".into(), device: 0, capture: false, name: "Analog 1 snd-soc-dummy-dai-0".into(), ..Pcm::default() };
         apply_udev(&mut bad, "OHC_AUDIO_FORMAT=S24_3LE");
         assert_eq!(bad.format, None);
     }
