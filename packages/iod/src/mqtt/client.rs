@@ -34,6 +34,7 @@ pub async fn run(cfg: Arc<Config>, m: Mqtt) {
     // `<host>-audiod` and `<host>-sysmond`.
     let mut opts = MqttOptions::new(format!("{}-iod", m.client_id), &host, port);
     opts.set_keep_alive(Duration::from_secs(30));
+    opts.set_max_packet_size(ohcmqtt::MAX_PACKET_SIZE, ohcmqtt::MAX_PACKET_SIZE);
     // Last will, retained: if iod drops off, subscribers are told rather than
     // trusting relay states that stopped being updated.
     opts.set_last_will(LastWill::new(format!("{base}/status"), "offline", QoS::AtLeastOnce, true));
