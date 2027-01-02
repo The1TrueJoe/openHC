@@ -95,12 +95,23 @@ pub fn broker() -> (String, u16) {
     }
 }
 
+/// Packet ceiling (bytes) in both directions. `rumqttc`'s default is 10 KiB,
+/// which `sysmond`'s six-hour `state/health/history` (~30-45 KiB at 360 minute
+/// points; >10 KiB after ~2 h) exceeds, making `EventLoop::poll` fail with
+/// `OutgoingPacketTooLarge` and reconnect every 3 s on `Retained::republish`.
+pub const MAX_PACKET_SIZE: usize = 256 * 1024;
+
 /// Connection options for `service`: its own client id, a 30 s keepalive, and a
 /// retained `offline` last will on `<base>/status/<service>`.
 pub fn options(service: &str, base: &Base) -> MqttOptions {
     let (host, port) = broker();
+    options_at(service, base, &host, port)
+}
+
+fn options_at(service: &str, base: &Base, host: &str, port: u16) -> MqttOptions {
     let mut o = MqttOptions::new(format!("{}-{service}", base.client_id), host, port);
     o.set_keep_alive(Duration::from_secs(30));
+    o.set_max_packet_size(MAX_PACKET_SIZE, MAX_PACKET_SIZE);
     o.set_last_will(LastWill::new(status_topic(service, base), "offline", QoS::AtLeastOnce, true));
     o
 }
@@ -139,7 +150,13 @@ impl Retained {
         if self.last.get(path) == Some(&body) {
             return false;
         }
-        let ok = client.publish(base.state(path), QoS::AtLeastOnce, true, body.clone()).await.is_ok();
+        let topic = base.state(path);
+        let pkt_len = qos1_publish_len(&topic, body.len());
+        if pkt_len > MAX_PACKET_SIZE {
+            eprintln!("ohcmqtt: {topic}: {pkt_len} B exceeds {MAX_PACKET_SIZE} B limit; dropping");
+            return false;
+        }
+        let ok = client.publish(topic, QoS::AtLeastOnce, true, body.clone()).await.is_ok();
         if ok {
             self.last.insert(path.to_string(), body);
         }
@@ -153,6 +170,21 @@ impl Retained {
             let _ = client.publish(base.state(path), QoS::AtLeastOnce, true, body.clone()).await;
         }
     }
+}
+
+/// Wire byte length of an MQTT v3.1.1 QoS-1 PUBLISH packet.
+fn qos1_publish_len(topic: &str, body_len: usize) -> usize {
+    let rem = 2 + topic.len() + 2 + body_len;
+    let mut r = rem;
+    let mut vlen = 0;
+    loop {
+        r /= 128;
+        vlen += 1;
+        if r == 0 {
+            break;
+        }
+    }
+    1 + vlen + rem
 }
 
 /// Announce `<base>/status/<service>` = online (retained); pair with the last
@@ -177,5 +209,99 @@ mod tests {
         assert_eq!(b.state("audio/map"), "openhc/box/state/audio/map");
         assert_eq!(b.cmd("audio/#"), "openhc/box/cmd/audio/#");
         assert_eq!(status_topic("audiod", &b), "openhc/box/status/audiod");
+        assert_eq!(options("sysmond", &b).max_packet_size(), MAX_PACKET_SIZE);
+    }
+
+    async fn read_mqtt_packet(sock: &mut tokio::net::TcpStream) -> Vec<u8> {
+        use tokio::io::AsyncReadExt;
+        let mut hdr = [0u8; 1];
+        sock.read_exact(&mut hdr).await.unwrap();
+        let mut pkt = vec![hdr[0]];
+        let (mut rem, mut mul) = (0usize, 1usize);
+        for _ in 0..4 {
+            let mut b = [0u8; 1];
+            sock.read_exact(&mut b).await.unwrap();
+            pkt.push(b[0]);
+            rem += ((b[0] & 0x7f) as usize) * mul;
+            if b[0] & 0x80 == 0 {
+                break;
+            }
+            mul *= 128;
+        }
+        let start = pkt.len();
+        pkt.resize(start + rem, 0);
+        sock.read_exact(&mut pkt[start..]).await.unwrap();
+        pkt
+    }
+
+    #[tokio::test]
+    async fn transfers_packets_above_rumqttc_default_10k_cap_both_ways() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let broker = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let conn = read_mqtt_packet(&mut sock).await;
+            assert_eq!(conn[0] >> 4, 1, "expected MQTT CONNECT");
+            sock.write_all(&[0x20, 0x02, 0x00, 0x00]).await.unwrap(); // CONNACK
+
+            let pub_pkt = read_mqtt_packet(&mut sock).await;
+            assert_eq!(pub_pkt[0] >> 4, 3, "expected MQTT PUBLISH");
+            assert!(pub_pkt.len() > 34 * 1024);
+
+            // Send an incoming >32 KiB QoS-0 PUBLISH back to verify max_incoming_packet_size too.
+            let topic = b"openhc/openea5/cmd/ir";
+            let body = vec![b'y'; 34 * 1024];
+            let mut rem = 2 + topic.len() + body.len();
+            let mut pkt = vec![0x30];
+            loop {
+                let mut b = (rem % 128) as u8;
+                rem /= 128;
+                if rem > 0 {
+                    b |= 0x80;
+                }
+                pkt.push(b);
+                if rem == 0 {
+                    break;
+                }
+            }
+            pkt.extend_from_slice(&(topic.len() as u16).to_be_bytes());
+            pkt.extend_from_slice(topic);
+            pkt.extend_from_slice(&body);
+            sock.write_all(&pkt).await.unwrap();
+
+            // Keep socket open until client finishes reading the incoming packet.
+            let mut eof = [0u8; 16];
+            let _ = sock.read(&mut eof).await;
+        });
+
+        let b = Base { prefix: "openhc".into(), client_id: "openea5".into() };
+        let (client, mut events) = AsyncClient::new(options_at("sysmond", &b, "127.0.0.1", port), 16);
+        let mut retained = Retained::new();
+
+        // An oversized (>256 KiB) value is rejected up front and never cached in `last`.
+        let huge = serde_json::json!({ "samples": "z".repeat(MAX_PACKET_SIZE) });
+        assert!(!retained.set(&client, &b, "health/history", &huge).await);
+        assert!(retained.last.is_empty());
+
+        let big = serde_json::json!({ "samples": "x".repeat(34 * 1024) });
+        assert!(retained.set(&client, &b, "health/history", &big).await);
+
+        tokio::time::timeout(Duration::from_secs(10), async move {
+            loop {
+                let ev = events.poll().await.expect("EventLoop::poll must not fail on >10 KiB packet");
+                if let rumqttc::Event::Incoming(rumqttc::Incoming::Publish(p)) = ev {
+                    assert_eq!(p.payload.len(), 34 * 1024);
+                    break;
+                }
+            }
+            drop(client);
+            drop(events);
+            broker.await.unwrap();
+        })
+        .await
+        .unwrap();
     }
 }

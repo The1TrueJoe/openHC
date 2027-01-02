@@ -368,3 +368,37 @@ async fn mqtt_loop(
 fn env_num(k: &str, d: u64) -> u64 {
     std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn six_hour_history_fits_within_ohcmqtt_packet_ceiling() {
+        let period = 5u64;
+        let window = 6 * 3600u64;
+        let step = (60 / period) as usize;
+        let mut st = history::Store::new(window, period);
+        let readings: Vec<_> = (0..6)
+            .map(|i| {
+                (
+                    history::Series {
+                        slug: format!("sensor_{i}"),
+                        label: format!("Sensor {i}"),
+                        chip: "nct6776".into(),
+                        kind: if i < 4 { "temp" } else { "pwm" },
+                    },
+                    43_500 + i * 1_000,
+                )
+            })
+            .collect();
+        for n in 0..(window / period) {
+            st.push(1_798_000_000 + n * period, &readings, Some(12), Some(0.35), Some(22));
+        }
+        let body = ohcmqtt::payload(&history_json(&st, period, step));
+        // Exceeds rumqttc's 10 KiB default (which broke sysmond after ~2 h),
+        // while staying comfortably inside ohcmqtt::MAX_PACKET_SIZE.
+        assert!(body.len() > 10 * 1024, "expected >10 KiB payload, got {} B", body.len());
+        assert!(body.len() + 128 < ohcmqtt::MAX_PACKET_SIZE, "payload {} B exceeds MAX_PACKET_SIZE", body.len());
+    }
+}
